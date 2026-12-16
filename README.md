@@ -32,7 +32,9 @@ docker run -d --name libopt -p 34444:34444 -e PUID=1000 -e PGID=1000 -v /chemin/
 
 ## Premier lancement
 
-Tout se règle dans l'onglet **Settings** :
+Définissez un mot de passe pour accéder à l'interface
+
+Ensuite, tout se règle dans l'onglet **Settings** :
 
 1. **Plex** : cliquez sur *Sign in with Plex*, connectez-vous sur la page
    plex.tv qui s'ouvre, puis choisissez votre serveur (ou saisissez son
