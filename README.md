@@ -20,30 +20,8 @@ délai entre les requêtes.
 
 ## Installation
 
-Placez [`docker-compose.yml`](docker-compose.yml) et [`.env.example`](.env.example)
-dans un même dossier, puis renommez `.env.example` en `.env`.
-
-Modifiez `.env` :
-
-| Variable | Rôle |
-|---|---|
-| `LIBOPT_PORT` | Port de l'interface web (par défaut 34444) |
-| `LIBOPT_PUID` / `LIBOPT_PGID` | Utilisateur et groupe propriétaires du dossier de configuration. Linux : souvent 1000 / 1000 ; Unraid : 99 / 100 |
-| `LIBOPT_CONFIG` | Dossier où libopt garde ses réglages et résultats (par défaut `./config`) |
-| `LIBOPT_DATA` | Dossier qui contient vos médias. Il est monté en lecture seule : libopt ne peut rien y modifier |
-
-Puis lancez :
-
-```sh
-docker compose up -d --build
 ```
-
-et ouvrez `http://<adresse-du-serveur>:34444/`.
-
-Pour mettre à jour plus tard :
-
-```sh
-docker compose up -d --build
+docker build -t libopt https://github.com/xmep734/libopt.git
 ```
 
 ## Premier lancement
