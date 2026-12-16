@@ -22,34 +22,8 @@ délai entre les requêtes.
 
 ## Installation
 
-```sh
-git clone https://github.com/xmep734/libopt.git
-cd libopt
-cp .env.example .env
 ```
-
-Modifiez `.env` :
-
-| Variable | Rôle |
-|---|---|
-| `LIBOPT_PORT` | Port de l'interface web (par défaut 34444) |
-| `LIBOPT_PUID` / `LIBOPT_PGID` | Utilisateur et groupe propriétaires du dossier de configuration. Linux : souvent 1000 / 1000 ; Unraid : 99 / 100 |
-| `LIBOPT_CONFIG` | Dossier où libopt garde ses réglages et résultats (par défaut `./config`) |
-| `LIBOPT_DATA` | Dossier qui contient vos médias. Il est monté en lecture seule : libopt ne peut rien y modifier |
-
-Puis lancez :
-
-```sh
-docker compose up -d --build
-```
-
-et ouvrez `http://<adresse-du-serveur>:34444/`.
-
-Pour mettre à jour plus tard :
-
-```sh
-git pull
-docker compose up -d --build
+docker build -t libopt-test https://github.com/xmep734/libopt.git
 ```
 
 ## Premier lancement
