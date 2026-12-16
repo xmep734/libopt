@@ -1,16 +1,14 @@
 # libopt — Library Optimizer
 
-*[English version](README.en.md)*
-
-libopt analyse vos blibliothèques Plex et cherche sur V3X
+libopt analyse vos bibliothèques Plex et cherche sur V3X
 (ainsi que d'autres indexeurs Torznab si vous le souhaitez)
-des releases plus symaptiques pour l'espace disque.
+des releases plus sympathiques pour l'espace disque.
 
 Vous lui indiquez vos préférences de résolution,
 langues audio, sous-titres, groupes de release, etc.
 
 Lors du « Scan », libopt conserve les infos, histoire de ne pas noyer
-voter tracker préféré sous les requêtes API. Gardez donc toujours un
+votre tracker préféré sous les requêtes API. Gardez donc toujours un
 délai entre les requêtes.
 
 ## Ce qu'il faut :
@@ -22,11 +20,8 @@ délai entre les requêtes.
 
 ## Installation
 
-```sh
-git clone https://github.com/xmep734/libopt.git
-cd libopt
-cp .env.example .env
-```
+Placez [`docker-compose.yml`](docker-compose.yml) et [`.env.example`](.env.example)
+dans un même dossier, puis renommez `.env.example` en `.env`.
 
 Modifiez `.env` :
 
@@ -48,7 +43,6 @@ et ouvrez `http://<adresse-du-serveur>:34444/`.
 Pour mettre à jour plus tard :
 
 ```sh
-git pull
 docker compose up -d --build
 ```
 
@@ -85,7 +79,7 @@ Enfin, onglet **Results** → *Start scan*.
 
 Si vous modifiez votre profil de recherche ou que vous avez déjà
 remplacé certaines suggestions, cliquez sur *Re-apply rules*.
-Les résulats sont recalculés avec les infos déjà en cache.
+Les résultats sont recalculés avec les infos déjà en cache.
 
 ## Bon à savoir
 
@@ -94,7 +88,7 @@ Les résulats sont recalculés avec les infos déjà en cache.
 - V3X n'indique pas encore les sous-titres des releases (petit clin d'oeil
   à notre staff préféré, wink wink!)
 - Certaines releases portent de mauvais identifiants TMDB/TVDB :
-  n'hésitez par à ouvrir la fiche et vérifier avant de télécharger
+  n'hésitez pas à ouvrir la fiche et vérifier avant de télécharger
   un truc qui ne correspond pas !! (ex. One Piece live action Netflix vs One Piece anime)
 - Les éléments non identifiés par Plex sont cherchés par nom et signalés
 

@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Library Optimizer</title>
+<style>
+*{box-sizing:border-box}body{font:14px system-ui,sans-serif;margin:0;background:#16181c;color:#e6e6e6;display:flex;min-height:100vh;align-items:center;justify-content:center}
+form{background:#1f2228;border:1px solid #2c3038;border-radius:10px;padding:24px 28px;width:340px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:18px;margin:0 0 4px}p{margin:0;color:#9aa0aa;font-size:13px}
+input{padding:8px 10px;border-radius:6px;border:1px solid #444;background:#111;color:#e6e6e6;font-size:14px}
+button{padding:8px 12px;border-radius:6px;border:0;background:#3b6ea8;color:#fff;cursor:pointer;font-size:14px}
+#msg{color:#f99;min-height:1em}
+</style></head><body>
+<form id="f" style="display:none">
+ <h1>Library Optimizer</h1>
+ <p id="intro"></p>
+ <input type="password" id="pw" placeholder="Password" autocomplete="current-password" required>
+ <input type="password" id="repeat" placeholder="Repeat the password" autocomplete="new-password" style="display:none">
+ <button id="go"></button>
+ <div id="msg"></div>
+</form>
+<script>
+const $=id=>document.getElementById(id);
+let setup=false;
+fetch("/api/auth/state").then(r=>r.json()).then(s=>{
+ setup=!s.set;
+ $("intro").textContent=setup?"First run: choose a password (at least 8 characters). It will be asked on every new browser.":"Enter your password.";
+ $("go").textContent=setup?"Save password":"Sign in";
+ if(setup){$("repeat").style.display="";$("repeat").required=true;$("pw").autocomplete="new-password"}
+ $("f").style.display="";$("pw").focus();
+});
+$("f").onsubmit=async e=>{
+ e.preventDefault();$("msg").textContent="";$("go").disabled=true;
+ try{
+  const r=await fetch(setup?"/api/auth/setup":"/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({password:$("pw").value,repeat:$("repeat").value})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||r.statusText);
+  location.reload();
+ }catch(err){$("msg").textContent=err.message;$("go").disabled=false}
+};
+</script>
+</body></html>

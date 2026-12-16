@@ -1,8 +1,7 @@
 services:
   libopt:
-    build: .
+    build: https://github.com/xmep734/libopt.git
     image: libopt:local
-    container_name: libopt
     environment:
       PUID: ${LIBOPT_PUID:-1000}
       PGID: ${LIBOPT_PGID:-1000}

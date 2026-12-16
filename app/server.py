@@ -1,9 +1,9 @@
 """Library Optimizer web server (stdlib only)."""
-import json, os, sys, traceback, urllib.error, urllib.parse
+import http.cookies, json, os, sys, traceback, urllib.error, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import plex, settings  # noqa: E402
+import auth, plex, settings  # noqa: E402
 from scanner import Scanner, local_path  # noqa: E402
 from v3x import V3X  # noqa: E402
 
@@ -118,10 +118,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.startswith("/api/scan"):
             sys.stderr.write("%s %s\n" % (self.command, self.path.split("?")[0]))
 
-    def _send(self, code, body, ctype="application/json"):
+    def _send(self, code, body, ctype="application/json", cookie=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -135,22 +137,66 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
+    def _signed_in(self):
+        c = http.cookies.SimpleCookie()
+        try:
+            c.load(self.headers.get("Cookie") or "")
+        except http.cookies.CookieError:
+            return False
+        return auth.valid_session(c[auth.COOKIE].value if auth.COOKIE in c else "")
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == "/api/auth/state":
+            return self._send(200, {"set": auth.is_set()})
+        signed_in = self._signed_in()
         if u.path.startswith("/api/"):
+            if not signed_in:
+                return self._send(401, {"error": "Sign in first."})
             return self._api(api_get, u.path, urllib.parse.parse_qs(u.query))
         if u.path in ("/", "/index.html"):
-            with open(os.path.join(STATIC, "index.html"), "rb") as f:
+            page = "index.html" if signed_in else "login.html"
+            with open(os.path.join(STATIC, page), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+        # JSON only: a plain HTML form on another site cannot send this
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
+            return self._send(415, {"error": "JSON expected"})
         n = int(self.headers.get("Content-Length") or 0)
         try:
             body = json.loads(self.rfile.read(n) or b"{}")
         except json.JSONDecodeError:
             return self._send(400, {"error": "invalid JSON"})
-        self._api(api_post, urllib.parse.urlparse(self.path).path, body)
+        if path.startswith("/api/auth/"):
+            return self._auth(path, body)
+        if not self._signed_in():
+            return self._send(401, {"error": "Sign in first."})
+        self._api(api_post, path, body)
+
+    def _auth(self, path, body):
+        pw, repeat = str(body.get("password", "")), str(body.get("repeat", ""))
+        try:
+            if path == "/api/auth/setup":
+                return self._send(200, {"ok": True}, cookie=auth.cookie(auth.setup(pw, repeat)))
+            if path == "/api/auth/login":
+                if not auth.verify(pw):
+                    return self._send(403, {"error": "Wrong password."})
+                return self._send(200, {"ok": True}, cookie=auth.cookie(auth.new_session()))
+            if not self._signed_in():
+                return self._send(401, {"error": "Sign in first."})
+            if path == "/api/auth/logout":
+                return self._send(200, {"ok": True}, cookie=auth.clear_cookie())
+            if path == "/api/auth/change":
+                token = auth.change(str(body.get("current", "")), pw, repeat)
+                return self._send(200, {"ok": True}, cookie=auth.cookie(token))
+        except PermissionError as e:
+            return self._send(403, {"error": str(e)})
+        except ValueError as e:
+            return self._send(400, {"error": str(e)})
+        self._send(404, {"error": "not found"})
 
 
 if __name__ == "__main__":

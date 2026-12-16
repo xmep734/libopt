@@ -31,12 +31,17 @@ legend{padding:0 6px;color:var(--mut)}
 .grid{display:grid;grid-template-columns:260px 1fr;gap:8px 14px;align-items:center;max-width:900px}
 .grid label{color:var(--mut)}.grid .help{grid-column:2;margin-top:-6px;font-size:12px;color:#777}
 .grid input[type=text],.grid input[type=password],.grid input[type=url]{width:100%}
+#ticker{flex:1;min-width:0;overflow:hidden;white-space:nowrap;color:var(--warn)}
+#ticker span{display:inline-block;padding-left:100%;animation:tick 35s linear infinite}
+#ticker:hover span{animation-play-state:paused}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-100%)}}
 #toast{position:fixed;bottom:16px;right:16px;background:#2a2e36;padding:10px 14px;border-radius:8px;display:none;max-width:480px}
 </style></head><body>
 <header>
  <h1>Library Optimizer</h1>
  <nav><button data-tab="results" class="on">Results</button><button data-tab="settings">Settings</button><button data-tab="profiles">Profiles</button></nav>
- <div id="scanbox"><span id="progress"></span><button class="sec" id="reapplyBtn" style="display:none" title="Rebuild results from the saved V3X answers with the current profiles. No V3X search.">Re-apply rules</button><button id="scanBtn">Start scan</button><button id="stopBtn" class="danger" style="display:none">Stop</button></div>
+ <div id="ticker"><span>Souvenez-vous que les anciennes comme les nouvelles versions récupérées sur V3X doivent être partagées pendant au moins 48h (sur 14 jours), sinon c'est un hit-and-run !</span></div>
+ <div id="scanbox"><span id="progress"></span><button class="sec" id="reapplyBtn" style="display:none" title="Rebuild results from the saved V3X answers with the current profiles. No V3X search.">Re-apply rules</button><button id="scanBtn">Start scan</button><button id="stopBtn" class="danger" style="display:none">Stop</button><button class="sec" id="logoutBtn">Log out</button></div>
 </header>
 <main>
 <!-- RESULTS -->
@@ -90,6 +95,12 @@ legend{padding:0 6px;color:var(--mut)}
   <label></label><div><button class="danger" id="clearBtn">Clear search results</button></div>
   <div class="help">Deletes the saved V3X and backup tracker answers and the results (hidden matches stay hidden). The next scan searches every item again.</div>
  </div></fieldset>
+ <fieldset><legend>Password</legend><div class="grid">
+  <label>Current password</label><input type="password" id="pwCur" autocomplete="current-password">
+  <label>New password</label><input type="password" id="pwNew" autocomplete="new-password">
+  <label>Repeat new password</label><input type="password" id="pwRep" autocomplete="new-password">
+  <label></label><div><button id="pwSave">Change password</button> <span id="pwMsg" class="mut"></span></div>
+ </div></fieldset>
  <fieldset><legend>Plex libraries → profile</legend>
   <table id="libTable"><thead><tr><th>Library</th><th>Type</th><th>Plex paths</th><th>Profile</th></tr></thead><tbody></tbody></table>
   <p><button id="libSave">Save libraries</button> <span id="libMsg" class="mut"></span></p>
@@ -112,6 +123,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const gb=x=>x>=1000?(x/1000).toFixed(2)+" TB":x.toFixed(1)+" GB";
 const resl=r=>r>=2160?"4K":r?r+"p":"?";
 async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ if(r.status===401){location.reload();throw new Error("Signed out")}
  const j=await r.json().catch(()=>({error:r.statusText}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
 function toast(m,err){const t=$("toast");t.textContent=m;t.style.color=err?"#f99":"";t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4000)}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button,.tab").forEach(x=>x.classList.remove("on"));b.classList.add("on");$(b.dataset.tab).classList.add("on");if(b.dataset.tab==="settings")loadLibs()});
@@ -221,6 +233,9 @@ $("bkTable").onclick=async e=>{const bt=e.target.dataset.bt;if(!bt)return;readBa
  else{const m=tr.querySelector("[data-bmsg]");m.textContent="testing…";
   try{const r=await api("/api/backup/test",{id:b.id,name:b.name,url:b.url,apikey:b.apikey});m.textContent=`OK (${r.results})`}catch(err){m.textContent=err.message}}};
 $("bkSave").onclick=async()=>{readBackups();try{S=await api("/api/settings",{backups:B});await loadSettings();$("bkMsg").textContent="Saved";render()}catch(e){$("bkMsg").textContent=e.message}};
+$("logoutBtn").onclick=async()=>{await api("/api/auth/logout",{}).catch(()=>{});location.reload()};
+$("pwSave").onclick=async()=>{try{await api("/api/auth/change",{current:$("pwCur").value,password:$("pwNew").value,repeat:$("pwRep").value});
+ ["pwCur","pwNew","pwRep"].forEach(i=>$(i).value="");$("pwMsg").textContent="";toast("Password changed")}catch(e){$("pwMsg").textContent=e.message}};
 $("pathSave").onclick=async()=>{await api("/api/settings",{paths:{media_root:$("mediaRoot").value.trim()}});toast("Paths saved");loadLibs()};
 $("plexSignin").onclick=async()=>{const w=window.open("about:blank","plexauth","width=800,height=700");
  try{const p=await api("/api/plex/pin",{});w.location=p.url;$("plexAcct").textContent="Waiting for Plex approval…";
