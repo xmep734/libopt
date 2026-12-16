@@ -20,15 +20,17 @@ délai entre les requêtes.
 
 ## Installation
 
-```
-docker build -t libopt https://github.com/xmep734/libopt.git
-```
+Linux :
 
 ```
-docker run -d --name libopt -p 34444:34444 -e PUID=1000 -e PGID=1000 -v /chemin/vers/libopt-config:/config -v /chemin/vers/medias:/data:ro libopt
+docker run -d --name libopt -p 34444:34444 -e PUID=1000 -e PGID=1000 -v /chemin/vers/libopt-config:/config -v /chemin/vers/medias:/data:ro ghcr.io/xmep734/libopt
 ```
 
-(Unraid : PUID=99 et PGID=100)
+Unraid :
+
+```
+docker run -d --name libopt -p 34444:34444 -e PUID=99 -e PGID=100 -v /mnt/user/appdata/libopt:/config -v /mnt/user/data:/data:ro ghcr.io/xmep734/libopt
+```
 
 ## Premier lancement
 
