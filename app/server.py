@@ -1,5 +1,5 @@
 """Library Optimizer web server (stdlib only)."""
-import http.cookies, json, os, sys, traceback, urllib.error, urllib.parse
+import http.cookies, ipaddress, json, os, sys, traceback, urllib.error, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -9,6 +9,18 @@ from v3x import V3X  # noqa: E402
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 SCANNER = Scanner()
+MAX_BODY = 1_000_000  # bytes; settings updates are far smaller
+
+
+def _private_client(addr):
+    """True for LAN / localhost / container-network addresses."""
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    return ip.is_private or ip.is_loopback
 
 
 def api_get(path, q):
@@ -165,11 +177,18 @@ class Handler(BaseHTTPRequestHandler):
         # JSON only: a plain HTML form on another site cannot send this
         if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/json":
             return self._send(415, {"error": "JSON expected"})
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._send(400, {"error": "invalid Content-Length"})
+        if n < 0 or n > MAX_BODY:
+            return self._send(413, {"error": "Request too large"})
         try:
             body = json.loads(self.rfile.read(n) or b"{}")
         except json.JSONDecodeError:
             return self._send(400, {"error": "invalid JSON"})
+        if not isinstance(body, dict):
+            return self._send(400, {"error": "JSON object expected"})
         if path.startswith("/api/auth/"):
             return self._auth(path, body)
         if not self._signed_in():
@@ -180,6 +199,9 @@ class Handler(BaseHTTPRequestHandler):
         pw, repeat = str(body.get("password", "")), str(body.get("repeat", ""))
         try:
             if path == "/api/auth/setup":
+                # no password yet: only a private client may claim the app
+                if not _private_client(self.client_address[0]):
+                    return self._send(403, {"error": "First-run setup is only allowed from a private network."})
                 return self._send(200, {"ok": True}, cookie=auth.cookie(auth.setup(pw, repeat)))
             if path == "/api/auth/login":
                 if not auth.verify(pw):

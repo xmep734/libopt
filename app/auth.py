@@ -8,7 +8,10 @@ ITERATIONS = 300_000
 SESSION_DAYS = 30
 COOKIE = "libopt_session"
 MIN_LENGTH = 8
+FAIL_LIMIT = 5          # wrong passwords allowed...
+FAIL_WINDOW = 60        # ...per this many seconds; then everything is refused for the same period
 _lock = threading.Lock()
+_failures = []
 
 
 def _hash(password, salt, iterations):
@@ -49,11 +52,18 @@ def setup(password, repeat):
 
 
 def verify(password):
+    now = time.time()
+    with _lock:
+        _failures[:] = [t for t in _failures if now - t < FAIL_WINDOW]
+        if len(_failures) >= FAIL_LIMIT:
+            raise PermissionError("Too many wrong passwords. Wait a minute and try again.")
     p = _load()
     if not p.get("hash"):
         return False
     ok = hmac.compare_digest(_hash(password, p["salt"], p["iterations"]), p["hash"])
     if not ok:
+        with _lock:
+            _failures.append(time.time())
         time.sleep(1)  # slows down guessing
     return ok
 
