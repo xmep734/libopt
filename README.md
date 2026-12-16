@@ -2,15 +2,18 @@
 
 *[English version](README.en.md)*
 
-libopt cherche sur V3X (et d'autres indexeurs Torznab) des releases plus
-légères pour les films, séries et animés déjà présents dans votre
-bibliothèque Plex, pour gagner de la place sans perdre ce qui compte :
-résolution, langues audio, sous-titres, groupes.
+libopt analyse vos blibliothèques Plex et cherche sur V3X
+(ainsi que d'autres indexeurs Torznab si vous le souhaitez)
+des releases plus symaptiques pour l'espace disque.
 
-libopt ne télécharge et ne supprime rien : il affiche une liste de
-propositions dans une interface web, vous choisissez.
+Vous lui indiquez vos préférences de résolution,
+langues audio, sous-titres, groupes de release, etc.
 
-## Ce qu'il faut
+Lors du « Scan », libopt conserve les infos, histoire de ne pas noyer
+voter tracker préféré sous les requêtes API. Gardez donc toujours un
+délai entre les requêtes.
+
+## Ce qu'il faut :
 
 - Docker avec Docker Compose (Linux, Synology, Unraid, Raspberry Pi…)
 - Un serveur Plex
@@ -55,38 +58,45 @@ Tout se règle dans l'onglet **Settings** :
 
 1. **Plex** : cliquez sur *Sign in with Plex*, connectez-vous sur la page
    plex.tv qui s'ouvre, puis choisissez votre serveur (ou saisissez son
-   adresse, par exemple `http://192.168.1.10:32400`).
-2. **Paths → Library path** : le dossier des médias *vu depuis le
-   conteneur*. Par défaut `/data/media/video` (organisation TRaSH Guides).
-   Si vos médias sont ailleurs dans `LIBOPT_DATA`, adaptez ce chemin.
-   libopt retrouve seul les fichiers de Plex sous `/data`, aucune
-   correspondance de chemins à saisir.
-3. **V3X** : collez votre clé API, puis cliquez sur *Test*.
-4. **Backup trackers** (facultatif) : d'autres indexeurs Torznab, interrogés
-   dans l'ordre quand V3X n'a rien de valable, ou à la demande avec le lien
-   *Search backups* d'une ligne de résultat.
-5. **Plex libraries → profile** : choisissez un profil pour chaque
+   adresse, par exemple `http://192.168.1.10:32400`)
+   
+3. **Paths → Library path** : le dossier des médias *vu depuis le
+   conteneur*. Par défaut `/data/media/video` (organisation TRaSH)
+   
+   Si vos médias sont ailleurs, mettez le chemin dans `LIBOPT_DATA` (fichier .env)
+   libopt retrouve seul les fichiers Plex dans `/data`
+   
+5. **V3X** : collez votre clé API (https://v3x.club/settings?tab=integrations),
+   puis cliquez sur *Test*
+   
+7. **Backup trackers** (facultatif) : indexeurs Torznab supplémentaires,
+   interrogés dans l'ordre si V3X n'a rien correspondant à vos critères
+   
+9. **Plex libraries → profile** : choisissez un profil pour chaque
    bibliothèque à analyser (les autres sont ignorées).
 
-Dans l'onglet **Profiles**, réglez vos critères : résolutions préférées,
-gain minimum (% et Go), langues audio exigées (MULTI, VOSTFR…), sous-titres
-souhaités, groupes préférés ou bannis, packs de saison et séries complètes.
+Dans l'onglet **Profiles**, renseignez vos critères :
+résolutions préférées, gain minimum (% et Go), langues exigées (MULTI, VOSTFR…),
+sous-titres souhaités, groupes préférés, etc.
+
 Le profil par défaut vise du 1080p MULTI avec audio français.
 
-Enfin, onglet **Results** → *Start scan*. Après une modification de profil,
-*Re-apply rules* recalcule les résultats sans refaire les recherches.
+Enfin, onglet **Results** → *Start scan*.
+
+Si vous modifiez votre profil de recherche ou que vous avez déjà
+remplacé certaines suggestions, cliquez sur *Re-apply rules*.
+Les résulats sont recalculés avec les infos déjà en cache.
 
 ## Bon à savoir
 
-- Les langues audio viennent des pistes connues de Plex ; à défaut, du nom
-  du fichier (MULTI, VFF, VOSTFR…) ; à défaut, de la langue « supposée » du
-  profil.
-- V3X n'indique pas les sous-titres des releases : seuls ceux de vos
-  fichiers actuels sont vérifiés et signalés.
-- Certaines releases portent de mauvais identifiants TMDB/TVDB : vérifiez
-  une release avant de remplacer un fichier.
-- Les éléments que Plex n'a pas identifiés (sans ID ni année) sont cherchés
-  par nom et signalés.
+- Les infos sur les langues sont prises depuis Plex, ou à défaut le
+  nom des fichiers (MULTI, VFF, VOSTFR…)
+- V3X n'indique pas encore les sous-titres des releases (petit clin d'oeil
+  à notre staff préféré, wink wink!)
+- Certaines releases portent de mauvais identifiants TMDB/TVDB :
+  n'hésitez par à ouvrir la fiche et vérifier avant de télécharger
+  un truc qui ne correspond pas !! (ex. One Piece live action Netflix vs One Piece anime)
+- Les éléments non identifiés par Plex sont cherchés par nom et signalés
 
 ## Licence
 
