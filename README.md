@@ -23,7 +23,7 @@ délai entre les requêtes.
 ## Installation
 
 ```
-docker build -t libopt-test https://github.com/xmep734/libopt.git
+docker build -t libopt https://github.com/xmep734/libopt.git
 ```
 
 ## Premier lancement
