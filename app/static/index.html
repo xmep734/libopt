@@ -1,0 +1,283 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Library Optimizer</title>
+<style>
+:root{--bg:#16181c;--panel:#1f2228;--line:#2c3038;--fg:#e6e6e6;--mut:#9aa0aa;--ok:#7fd38a;--acc:#3b6ea8;--warn:#f0dcae}
+*{box-sizing:border-box}body{font:14px system-ui,sans-serif;margin:0;background:var(--bg);color:var(--fg)}
+header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+h1{font-size:18px;margin:0}nav button{background:none;color:var(--mut);border:0;padding:6px 10px;font-size:14px;cursor:pointer;border-radius:6px}
+nav button.on{background:#2a2e36;color:var(--fg)}
+button{padding:6px 12px;border-radius:6px;border:0;background:var(--acc);color:#fff;cursor:pointer;font-size:13px}
+button.sec{background:#3a3f48}button.danger{background:#8a3b3b}button:disabled{opacity:.5;cursor:default}
+input,select{padding:6px 8px;border-radius:6px;border:1px solid #444;background:#111;color:var(--fg);font-size:13px}
+input[type=checkbox]{padding:0}
+main{padding:16px 20px}.tab{display:none}.tab.on{display:block}
+.bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.stat{background:#2a2e36;padding:6px 12px;border-radius:6px}.stat b{color:var(--ok)}
+#scanbox{margin-left:auto;display:flex;gap:10px;align-items:center}
+#progress{color:var(--mut);font-size:12px;max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table{border-collapse:collapse;width:100%}#resTable{table-layout:fixed}
+th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#1b1e23;cursor:pointer;user-select:none;position:sticky;top:53px}
+tr.sel{background:#1e2a22}tr.dis{opacity:.45}
+.rel{font-family:ui-monospace,monospace;font-size:12px;color:#aab;word-break:break-all}
+.save{color:var(--ok);font-weight:600}.num{text-align:right;white-space:nowrap}.mut{color:var(--mut);font-size:12px}
+.tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;margin:2px 3px 0 0;background:#333}
+.pref{background:#2d5a3a;color:#bff0c8}.warn{background:#5a4a2d;color:var(--warn)}.kind{background:#2d3f5a;color:#cfe0ff}
+a{color:#8ab4f8}
+.alts td{background:#1a1c21}.alts table td{border:0;padding:3px 8px}
+fieldset{border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:0 0 16px}
+legend{padding:0 6px;color:var(--mut)}
+.grid{display:grid;grid-template-columns:260px 1fr;gap:8px 14px;align-items:center;max-width:900px}
+.grid label{color:var(--mut)}.grid .help{grid-column:2;margin-top:-6px;font-size:12px;color:#777}
+.grid input[type=text],.grid input[type=password],.grid input[type=url]{width:100%}
+#toast{position:fixed;bottom:16px;right:16px;background:#2a2e36;padding:10px 14px;border-radius:8px;display:none;max-width:480px}
+</style></head><body>
+<header>
+ <h1>Library Optimizer</h1>
+ <nav><button data-tab="results" class="on">Results</button><button data-tab="settings">Settings</button><button data-tab="profiles">Profiles</button></nav>
+ <div id="scanbox"><span id="progress"></span><button class="sec" id="reapplyBtn" style="display:none" title="Rebuild results from the saved V3X answers with the current profiles. No V3X search.">Re-apply rules</button><button id="scanBtn">Start scan</button><button id="stopBtn" class="danger" style="display:none">Stop</button></div>
+</header>
+<main>
+<!-- RESULTS -->
+<section id="results" class="tab on">
+ <div class="bar">
+  <input type="search" id="q" placeholder="Filter title / release…" style="width:240px">
+  <select id="fLib"><option value="">All libraries</option></select>
+  <select id="fKind"><option value="">Movies, seasons & series</option><option value="movie">Movies</option><option value="season">Seasons</option><option value="series">Complete series</option></select>
+  <label><input type="checkbox" id="fPref"> Preferred groups only</label>
+  <button class="sec" id="fDis">Show hidden (0)</button>
+ </div>
+ <div class="bar">
+  <span class="stat">Shown: <b id="n">0</b> · saving <b id="tot">0</b> <span class="mut">(series rows excluded)</span></span>
+  <span class="stat">Selected: <b id="sn">0</b> · saving <b id="stot">0 GB</b></span>
+  <button class="sec" id="copy">Copy selected links</button>
+  <button class="sec" id="hideSel">Hide selected</button>
+  <span class="mut" id="scannedAt"></span>
+ </div>
+ <table id="resTable"><colgroup><col style="width:36px"><col style="width:28%"><col><col style="width:150px"><col style="width:110px"><col style="width:160px"></colgroup>
+ <thead><tr><th></th><th data-k="label">Title</th><th>Best candidate</th><th data-k="cur_gb" class="num">Current</th>
+  <th data-k="save_gb" class="num">Saves ▼</th><th></th></tr></thead><tbody id="tb"></tbody></table>
+ <p class="mut" id="empty"></p>
+</section>
+
+<!-- SETTINGS -->
+<section id="settings" class="tab">
+ <fieldset><legend>V3X</legend><div class="grid">
+  <label>Torznab URL</label><input type="url" id="v3xUrl">
+  <label>API key</label><input type="password" id="v3xKey" autocomplete="off">
+  <label>Delay between searches (s)</label><input type="number" id="v3xDelay" step="0.5" min="0" style="width:90px">
+  <label></label><div><button id="v3xSave">Save</button> <button class="sec" id="v3xTest">Test</button> <span id="v3xMsg" class="mut"></span></div>
+ </div></fieldset>
+ <fieldset><legend>Backup trackers (Torznab)</legend>
+  <p class="mut" style="margin-top:0">Searched in this order for items where V3X has no valid release, and all of them when you click "Search backups" on a result. A tracker with no API key is skipped.</p>
+  <table id="bkTable"><thead><tr><th>Name</th><th>Torznab API URL</th><th>API key / token</th><th>Delay (s)</th><th title="Tick if the tracker can search by TVDB ID (else TMDB, then IMDb, then name)">TVDB ID</th><th></th></tr></thead><tbody></tbody></table>
+  <p><button class="sec" id="bkAdd">Add tracker</button> <button id="bkSave">Save trackers</button> <span id="bkMsg" class="mut"></span></p>
+ </fieldset>
+ <fieldset><legend>Plex</legend><div class="grid">
+  <label>Account</label><div><span id="plexAcct" class="mut"></span> <button id="plexSignin">Sign in with Plex</button></div>
+  <label>Server</label><div><select id="plexServers" style="max-width:100%"><option value="">— sign in to list servers —</option></select></div>
+  <label>…or server URL</label><input type="url" id="plexUrl" placeholder="http://192.168.1.10:32400">
+  <label></label><div><button id="plexUse">Use this server</button> <span id="plexMsg" class="mut"></span></div>
+ </div></fieldset>
+ <fieldset><legend>Paths</legend><div class="grid">
+  <label>Library path (in this container)</label><input type="text" id="mediaRoot">
+  <div class="help">Only Plex items whose files are under this folder are scanned. Plex's folders are found under /data automatically (e.g. Plex /media/video/movies = /data/media/video/movies).</div>
+  <label></label><div><button id="pathSave">Save</button></div>
+ </div></fieldset>
+ <fieldset><legend>Saved search results</legend><div class="grid">
+  <label>V3X / backup answers</label><span id="savedInfo" class="mut"></span>
+  <label></label><div><button class="danger" id="clearBtn">Clear search results</button></div>
+  <div class="help">Deletes the saved V3X and backup tracker answers and the results (hidden matches stay hidden). The next scan searches every item again.</div>
+ </div></fieldset>
+ <fieldset><legend>Plex libraries → profile</legend>
+  <table id="libTable"><thead><tr><th>Library</th><th>Type</th><th>Plex paths</th><th>Profile</th></tr></thead><tbody></tbody></table>
+  <p><button id="libSave">Save libraries</button> <span id="libMsg" class="mut"></span></p>
+ </fieldset>
+</section>
+
+<!-- PROFILES -->
+<section id="profiles" class="tab">
+ <div class="bar"><select id="profSel"></select>
+  <button class="sec" id="profNew">New</button><button class="sec" id="profDup">Duplicate</button><button class="danger" id="profDel">Delete</button></div>
+ <form id="profForm" class="grid" onsubmit="return false"></form>
+ <p><button id="profSave">Save profiles</button> <span class="mut" id="profMsg"></span></p>
+ <p class="mut">Languages use ISO 639-2 codes: fra, eng, jpn, zho, kor, deu, spa, ita… Lists are comma-separated.</p>
+</section>
+</main>
+<div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const gb=x=>x>=1000?(x/1000).toFixed(2)+" TB":x.toFixed(1)+" GB";
+const resl=r=>r>=2160?"4K":r?r+"p":"?";
+async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const j=await r.json().catch(()=>({error:r.statusText}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
+function toast(m,err){const t=$("toast");t.textContent=m;t.style.color=err?"#f99":"";t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4000)}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button,.tab").forEach(x=>x.classList.remove("on"));b.classList.add("on");$(b.dataset.tab).classList.add("on");if(b.dataset.tab==="settings")loadLibs()});
+let S=null;
+
+/* ---------- results ---------- */
+let R={items:[],dismissed:[]},dis=new Set(),showHidden=false,sel=new Set(),open=new Set(),key="save_gb",dir=-1;
+async function loadResults(){R=await api("/api/results");dis=new Set(R.dismissed);
+ const libs=[...new Set(R.items.map(i=>i.library))].sort(),cur=$("fLib").value;
+ $("fLib").innerHTML='<option value="">All libraries</option>'+libs.map(l=>`<option ${l===cur?"selected":""}>${esc(l)}</option>`).join("");
+ $("scannedAt").textContent=R.scanned_at?`Last scan: ${new Date(R.scanned_at*1000).toLocaleString()}${R.partial?" (partial)":""} · ${R.searched||0} items searched on V3X (${R.searches||0} searches), ${R.reused||0} from saved answers${R.backup_searched?` · ${R.backup_searched} searched on backups`:""}${R.reapplied_at?` · rules re-applied ${new Date(R.reapplied_at*1000).toLocaleString()}${R.not_searched?` (${R.not_searched} items not searched on V3X yet: start a scan)`:""}`:""}`:"";
+ $("savedInfo").textContent=R.saved_answers?`${R.saved_answers} items have saved V3X answers${R.scanned_at?`, last scan ${new Date(R.scanned_at*1000).toLocaleString()}`:""}.`:"No saved V3X answers.";
+ if(R.saved_answers_backup)$("savedInfo").textContent+=` ${R.saved_answers_backup} items have saved backup tracker answers.`;render()}
+function tags(i){let t=[`<span class="tag kind">${i.kind}${i.season?" S"+String(i.season).padStart(2,"0"):""}</span>`,`<span class="tag">${esc(i.library)}</span>`];
+ (i.flags||[]).forEach(f=>t.push(`<span class="tag warn">${esc(f)}</span>`));return t.join("")}
+function cand(c){let t=[];if(c.source&&c.source!=="V3X")t.push(`<span class="tag kind">${esc(c.source)}</span>`);if(c.preferred)t.push(`<span class="tag pref">${esc(c.group)}</span>`);else if(c.group)t.push(`<span class="tag">${esc(c.group)}</span>`);
+ t.push(`<span class="tag">${resl(c.res)}</span>`,`<span class="tag">audio: ${esc(c.audio.join(", ")||"?")}${c.vostfr?" (VOSTFR)":""}</span>`,`<span class="tag">${c.seeders} seeds</span>`);
+ (c.flags||[]).forEach(f=>t.push(`<span class="tag warn">${esc(f)}</span>`));
+ return `<a class="rel" href="${esc(c.link)}" target="_blank" rel="noopener">${esc(c.title)}</a> <span class="mut">${gb(c.size)}</span><br>${t.join("")}`}
+function render(){const q=$("q").value.toLowerCase(),lib=$("fLib").value,kind=$("fKind").value;
+ let rows=R.items.filter(i=>(!q||(i.label+" "+i.file+" "+i.candidates.map(c=>c.title).join(" ")).toLowerCase().includes(q))
+  &&(!lib||i.library===lib)&&(!kind||i.kind===kind)&&(!$("fPref").checked||i.candidates[0].preferred)&&(showHidden?dis.has(i.key):!dis.has(i.key)));
+ rows.sort((a,b)=>(a[key]>b[key]?1:a[key]<b[key]?-1:0)*dir);
+ $("tb").innerHTML=rows.map(i=>{const c=i.candidates[0],n=i.candidates.length;
+  let h=`<tr class="${sel.has(i.key)?"sel":""}"><td><input type="checkbox" data-sel="${esc(i.key)}" ${sel.has(i.key)?"checked":""}></td>
+  <td><b>${esc(i.label)}</b>${i.episodes?` <span class="mut">${i.episodes} ep</span>`:""}<br>${tags(i)}</td>
+  <td>${cand(c)}<div class="rel mut" style="margin-top:4px">now: ${esc(i.file)}</div></td>
+  <td class="num">${gb(i.cur_gb)}<br><span class="mut">${resl(i.cur_res)} · ${esc(i.audio.join(", ")||"?")}<br>subs: ${esc(i.subs.join(", ")||"none")}</span></td>
+  <td class="num save">−${gb(c.save_gb)}<br><span class="mut">${Math.round(100*c.save_gb/i.cur_gb)}%</span></td>
+  <td style="white-space:nowrap"><a href="${esc(c.link)}" target="_blank" rel="noopener">Open on ${esc(c.source||"V3X")} ↗</a><br>
+   ${n>1?`<a href="#" data-alt="${esc(i.key)}">${open.has(i.key)?"Hide":"+"+(n-1)} alternatives</a><br>`:""}
+   ${S&&S.backups.some(b=>b.apikey)?`<a href="#" data-bk="${esc(i.key)}" title="Search every backup tracker for this item, even if V3X has releases">${i.backup_manual?"Search backups again":"Search backups"}</a><br>`:""}
+   <a href="#" data-dis="${esc(i.key)}">${dis.has(i.key)?"Unhide":"Hide"}</a></td></tr>`;
+  if(open.has(i.key))h+=`<tr class="alts"><td></td><td colspan="5"><table>${i.candidates.slice(1).map(a=>`<tr><td>${cand(a)}</td><td class="num save">−${gb(a.save_gb)}</td></tr>`).join("")}</table></td></tr>`;
+  return h}).join("");
+ const tot=rows.filter(i=>i.kind!=="series").reduce((s,i)=>s+i.candidates[0].save_gb,0);
+ $("n").textContent=rows.length;$("tot").textContent=gb(tot);
+ $("fDis").textContent=showHidden?"Back to matches":`Show hidden (${R.items.filter(i=>dis.has(i.key)).length})`;
+ $("hideSel").textContent=showHidden?"Unhide selected":"Hide selected";
+ const S2=R.items.filter(i=>sel.has(i.key));$("sn").textContent=S2.length;$("stot").textContent=gb(S2.reduce((s,i)=>s+i.candidates[0].save_gb,0));
+ $("empty").textContent=R.items.length?"":"No results yet. Configure Settings and Profiles, then start a scan."}
+$("tb").onclick=async e=>{const a=e.target;
+ if(a.dataset.sel!==undefined){a.checked?sel.add(a.dataset.sel):sel.delete(a.dataset.sel);return render()}
+ if(a.dataset.alt){e.preventDefault();open.has(a.dataset.alt)?open.delete(a.dataset.alt):open.add(a.dataset.alt);return render()}
+ if(a.dataset.bk){e.preventDefault();a.textContent="searching backups…";
+  try{const r=await api("/api/backups/search",{key:a.dataset.bk});
+   toast(r.trackers.map(t=>t.error?`${t.name}: error (${t.error})`:`${t.name}: ${t.releases} found, ${t.passing} pass the profile`).join(" · "),r.trackers.every(t=>t.error));
+   if(r.trackers.some(t=>t.passing))open.add(a.dataset.bk);await loadResults()}catch(err){toast(err.message,1);render()}return}
+ if(a.dataset.dis){e.preventDefault();const k=a.dataset.dis,v=!dis.has(k);await api("/api/dismiss",{keys:[k],dismissed:v});v?dis.add(k):dis.delete(k);sel.delete(k);render()}};
+document.querySelectorAll("th[data-k]").forEach(th=>th.onclick=()=>{const k=th.dataset.k;dir=key===k?-dir:-1;key=k;
+ document.querySelectorAll("th[data-k]").forEach(t=>t.textContent=t.textContent.replace(/ [▲▼]$/,""));th.textContent+=dir<0?" ▼":" ▲";render()});
+["q","fLib","fKind","fPref"].forEach(i=>$(i).oninput=render);
+$("fDis").onclick=()=>{showHidden=!showHidden;sel.clear();render()};
+$("hideSel").onclick=async()=>{const keys=[...sel];if(!keys.length)return toast("Select matches first",1);const v=!showHidden;
+ await api("/api/dismiss",{keys,dismissed:v});keys.forEach(k=>v?dis.add(k):dis.delete(k));sel.clear();toast(`${v?"Hidden":"Unhidden"}: ${keys.length}`);render()};
+$("copy").onclick=()=>{const l=R.items.filter(i=>sel.has(i.key)).map(i=>i.candidates[0].link).join("\n");navigator.clipboard.writeText(l).then(()=>toast("Copied "+sel.size+" links"))};
+
+/* ---------- scan ---------- */
+let wasRunning=false;
+async function poll(){try{const s=await api("/api/scan");
+ $("scanBtn").style.display=s.running?"none":"";$("reapplyBtn").style.display=s.running||!R.scanned_at?"none":"";$("stopBtn").style.display=s.running?"":"none";
+ const sk=Object.entries(s.skipped||{}).map(([k,v])=>`${v} ${k}`).join(", ");
+ $("progress").textContent=s.running?`${s.phase}${s.total?` ${s.done}/${s.total}`:""}${s.mode==="scan"&&s.total?` · ${s.searched||0} searched on V3X${s.backup_searched?`, ${s.backup_searched} on backups`:""}`:""} · ${s.matched} matches · ${s.current}`:
+  s.phase==="failed"?"Scan failed: "+s.error:s.phase==="idle"?"":`${s.mode==="reapply"?"Re-apply":"Scan"} ${s.phase}: ${s.matched} matches${s.errors?`, ${s.errors} errors`:""}${sk?` · skipped: ${sk}`:""}`;
+ $("progress").title=s.error||"";
+ if(wasRunning&&!s.running)loadResults();if(s.running&&s.matched&&s.done%20===0)loadResults();wasRunning=s.running}catch(e){}
+ setTimeout(poll,wasRunning?1500:5000)}
+$("scanBtn").onclick=async()=>{
+ if(R.scanned_at){
+  if(!confirm(`A scan already ran (${new Date(R.scanned_at*1000).toLocaleString()}); its results are saved.\n\n`+
+   `Scanning again only searches V3X (and backup trackers) for items never searched before (new in Plex, or in newly assigned libraries). Saved answers are reused.\n\n`+
+   `Please use your API key responsibly: the tracker is shared, and heavy use can get a key limited or banned.\n\n`+
+   `OK = scan, Cancel = keep things as they are.`))return}
+ await api("/api/scan",{});wasRunning=true;poll()};
+$("clearBtn").onclick=async()=>{
+ if(!confirm(`Delete the saved V3X and backup tracker answers${R.saved_answers?` (${R.saved_answers} items)`:""} and the results?\n\nThe next scan will search every item again. Please use your API key responsibly.\n\nOK = delete, Cancel = keep.`))return;
+ try{await api("/api/results/clear",{});await loadResults();toast("Search results cleared")}catch(e){toast(e.message,1)}};
+$("reapplyBtn").onclick=async()=>{await api("/api/scan",{reapply:true});wasRunning=true;poll()};
+$("stopBtn").onclick=()=>api("/api/scan/stop",{});
+
+/* ---------- settings ---------- */
+async function loadSettings(){S=await api("/api/settings");
+ $("v3xUrl").value=S.v3x.url;B=JSON.parse(JSON.stringify(S.backups));drawBackups();$("v3xKey").value="";$("v3xKey").placeholder=S.v3x.apikey?"saved — leave empty to keep":"";$("v3xDelay").value=S.v3x.delay;
+ $("plexAcct").textContent=S.plex.account_token?"Signed in":"Not signed in";$("plexSignin").textContent=S.plex.account_token?"Sign in again":"Sign in with Plex";
+ $("plexMsg").textContent=S.plex.url?`Using ${S.plex.server_name||""} ${S.plex.url}`:"No server selected";
+ $("mediaRoot").value=S.paths.media_root;
+ if(S.plex.account_token)loadServers();renderProfiles()}
+$("v3xSave").onclick=async()=>{try{S=await api("/api/settings",{v3x:{url:$("v3xUrl").value.trim(),apikey:$("v3xKey").value.trim(),delay:+$("v3xDelay").value}});await loadSettings();$("v3xMsg").textContent="Saved"}catch(e){$("v3xMsg").textContent=e.message}};
+$("v3xTest").onclick=async()=>{$("v3xMsg").textContent="testing…";try{const r=await api("/api/v3x/test",{url:$("v3xUrl").value.trim(),apikey:$("v3xKey").value.trim()});$("v3xMsg").textContent=`OK (${r.results} results)`+($("v3xKey").value.trim()?" — click Save to keep this key":"")}catch(e){$("v3xMsg").textContent=e.message}};
+/* backup trackers: edited in B, saved together */
+let B=[];
+function drawBackups(){$("bkTable").querySelector("tbody").innerHTML=B.length?B.map((b,i)=>`<tr data-bi="${i}">
+  <td><input type="text" data-bf="name" value="${esc(b.name)}" style="width:110px"></td>
+  <td><input type="url" data-bf="url" value="${esc(b.url)}" style="width:100%" placeholder="https://tracker/api"></td>
+  <td><input type="password" data-bf="apikey" autocomplete="off" value="" placeholder="${b.apikey?"saved — leave empty to keep":"not set (skipped)"}" style="width:100%"></td>
+  <td><input type="number" data-bf="delay" step="0.5" min="0" value="${esc(b.delay??1)}" style="width:70px"></td>
+  <td><input type="checkbox" data-bf="tvdb" ${b.tvdb?"checked":""}></td>
+  <td style="white-space:nowrap"><button class="sec" data-bt="test">Test</button> <button class="sec" data-bt="up" ${i?"":"disabled"} title="Move up">↑</button> <button class="danger" data-bt="del">Delete</button> <span class="mut" data-bmsg></span></td></tr>`).join("")
+  :'<tr><td colspan="6" class="mut">No backup tracker. Click "Add tracker".</td></tr>'}
+function readBackups(){document.querySelectorAll("#bkTable tr[data-bi]").forEach(tr=>{const b=B[+tr.dataset.bi];
+ tr.querySelectorAll("[data-bf]").forEach(el=>{const f=el.dataset.bf;
+  if(f==="tvdb")b.tvdb=el.checked;else if(f==="delay")b.delay=+el.value;else if(f==="apikey"){if(el.value.trim())b.apikey=el.value.trim()}else b[f]=el.value.trim()})})}
+$("bkAdd").onclick=()=>{readBackups();B.push({name:"",url:"",apikey:"",delay:1,tvdb:false});drawBackups()};
+$("bkTable").onclick=async e=>{const bt=e.target.dataset.bt;if(!bt)return;readBackups();const tr=e.target.closest("tr"),i=+tr.dataset.bi,b=B[i];
+ if(bt==="del"){if(!confirm(`Delete backup tracker "${b.name||"(unnamed)"}"? Click "Save trackers" afterwards.`))return;B.splice(i,1);drawBackups();$("bkMsg").textContent="Not saved yet"}
+ else if(bt==="up"){[B[i-1],B[i]]=[B[i],B[i-1]];drawBackups();$("bkMsg").textContent="Not saved yet"}
+ else{const m=tr.querySelector("[data-bmsg]");m.textContent="testing…";
+  try{const r=await api("/api/backup/test",{id:b.id,name:b.name,url:b.url,apikey:b.apikey});m.textContent=`OK (${r.results})`}catch(err){m.textContent=err.message}}};
+$("bkSave").onclick=async()=>{readBackups();try{S=await api("/api/settings",{backups:B});await loadSettings();$("bkMsg").textContent="Saved";render()}catch(e){$("bkMsg").textContent=e.message}};
+$("pathSave").onclick=async()=>{await api("/api/settings",{paths:{media_root:$("mediaRoot").value.trim()}});toast("Paths saved");loadLibs()};
+$("plexSignin").onclick=async()=>{const w=window.open("about:blank","plexauth","width=800,height=700");
+ try{const p=await api("/api/plex/pin",{});w.location=p.url;$("plexAcct").textContent="Waiting for Plex approval…";
+  for(let i=0;i<150;i++){await new Promise(r=>setTimeout(r,2000));const r=await api("/api/plex/pin?id="+p.id);
+   if(r.signed_in){try{w.close()}catch(e){}toast("Signed in to Plex");return loadSettings()}}
+  $("plexAcct").textContent="Sign-in timed out"}catch(e){try{w.close()}catch(_){ }toast(e.message,1)}};
+async function loadServers(){try{const r=await api("/api/plex/servers");
+ $("plexServers").innerHTML='<option value="">— choose —</option>'+r.servers.map(s=>`<option value="${esc(s.uri)}" ${s.uri===S.plex.url?"selected":""}>${esc(s.name)} · ${s.local?"local":s.relay?"relay":"remote"} · ${esc(s.uri)}</option>`).join("")}catch(e){toast(e.message,1)}}
+$("plexUse").onclick=async()=>{const uri=$("plexUrl").value.trim()||$("plexServers").value;if(!uri)return toast("Choose a server or type a URL",1);
+ $("plexMsg").textContent="checking…";try{await api("/api/plex/server",{uri});toast("Plex server saved");await loadSettings();loadLibs()}catch(e){$("plexMsg").textContent=e.message}};
+async function loadLibs(){const tb=$("libTable").querySelector("tbody");if(!S)return;
+ try{const r=await api("/api/plex/libraries");if(r.error){tb.innerHTML=`<tr><td colspan="4" class="mut">${esc(r.error)}</td></tr>`;return}
+  tb.innerHTML=r.libraries.map(l=>`<tr><td>${esc(l.title)}</td><td>${l.type}</td><td class="rel">${l.paths.map((p,i)=>{const x=l.local[i];
+    const st=!x.exists?'<span class="tag warn">not found here</span>':!x.in_library_path?'<span class="tag warn">outside library path</span>':'<span class="tag pref">found</span>';
+    return `${esc(p)}${x.path!==p?` → ${esc(x.path)}`:""} ${st}`}).join("<br>")}</td>
+   <td><select data-lib="${esc(l.id)}"><option value="">Don't scan</option>${S.profiles.map(p=>`<option ${S.libraries[l.id]===p.name?"selected":""}>${esc(p.name)}</option>`).join("")}</select></td></tr>`).join("")}
+ catch(e){tb.innerHTML=`<tr><td colspan="4" class="mut">${esc(e.message)}</td></tr>`}}
+$("libSave").onclick=async()=>{const m={};document.querySelectorAll("[data-lib]").forEach(s=>{if(s.value)m[s.dataset.lib]=s.value});
+ S=await api("/api/settings",{libraries:m});toast(R.scanned_at?"Libraries saved. Click \u201cRe-apply rules\u201d to update the results without searching V3X.":"Libraries saved")};
+
+/* ---------- profiles ---------- */
+const FIELDS=[
+ ["name","text","Profile name"],
+ ["resolutions","list","Resolutions, in order of preference","e.g. 1080p, 720p — the first one with a valid release wins"],
+ ["no_lower_than_current","bool","Never below current resolution","capped at your first resolution (a 4K file may go to 1080p)"],
+ ["min_file_gb","num","Only check items larger than (GB)","movie file, TV season or complete series"],
+ ["min_saving_pct","num","Minimum saving (%)"],
+ ["min_saving_gb","num","Minimum saving (GB)"],
+ ["min_seeders","num","Minimum seeders"],
+ ["require_multi","bool","Release must be MULTI","MULTI tag or at least two audio languages"],
+ ["required_audio","list","Release audio must include","e.g. fra"],
+ ["accept_vostfr","bool","Also accept VOSTFR releases","original audio + French subtitles (e.g. anime)"],
+ ["current_audio_any_of","list","Only check items whose current audio includes any of","e.g. eng, jpn, zho — empty = all"],
+ ["assumed_audio","list","Language assumed if no info is found","used when neither Plex nor the file / release name tells the audio language"],
+ ["required_subs","list","Subtitles wanted","current files missing them are flagged; V3X does not list release subtitles"],
+ ["preferred_groups","list","Preferred release groups","ranked first"],
+ ["banned_groups","list","Banned release groups"],
+ ["preferred_keywords","list","Preferred keywords","each one found raises the rank, e.g. x265, HEVC"],
+ ["banned_keywords","list","Banned keywords","e.g. REMUX, CAM"],
+ ["season_packs","bool","TV: compare season by season"],
+ ["complete_series","bool","TV: compare complete-series releases"],
+ ["max_alternatives","num","Releases kept per item"]];
+let P=[],cur=0;
+function renderProfiles(){P=JSON.parse(JSON.stringify(S.profiles));P.forEach(p=>p._orig=p.name);cur=Math.min(cur,P.length-1);drawProfiles()}
+function drawProfiles(){$("profSel").innerHTML=P.map((p,i)=>`<option value="${i}" ${i===cur?"selected":""}>${esc(p.name)}</option>`).join("");const p=P[cur];
+ $("profForm").innerHTML=FIELDS.map(([k,t,l,h])=>{const v=p[k];const inp=t==="bool"?`<input type="checkbox" data-f="${k}" ${v?"checked":""}>`:
+  t==="num"?`<input type="number" step="any" data-f="${k}" value="${esc(v)}" style="width:110px">`:`<input type="text" data-f="${k}" value="${esc(t==="list"?v.join(", "):v)}">`;
+  return `<label>${l}</label>${inp}${h?`<div class="help">${esc(h)}</div>`:""}`}).join("")}
+function readForm(){const p=P[cur];FIELDS.forEach(([k,t])=>{const el=document.querySelector(`[data-f="${k}"]`);
+ p[k]=t==="bool"?el.checked:t==="num"?+el.value:t==="list"?el.value.split(",").map(x=>x.trim()).filter(Boolean):el.value.trim()})}
+$("profSel").onchange=()=>{readForm();cur=+$("profSel").value;drawProfiles()};
+$("profNew").onclick=()=>{readForm();const d=JSON.parse(JSON.stringify(P[0]));d.name="New profile "+(P.length+1);delete d._orig;P.push(d);cur=P.length-1;drawProfiles()};
+$("profDup").onclick=()=>{readForm();const d=JSON.parse(JSON.stringify(P[cur]));d.name+=" copy";delete d._orig;P.push(d);cur=P.length-1;drawProfiles()};
+$("profDel").onclick=()=>{if(P.length<2)return toast("Keep at least one profile",1);if(!confirm(`Delete profile "${P[cur].name}"?`))return;P.splice(cur,1);cur=0;drawProfiles()};
+$("profSave").onclick=async()=>{readForm();const names=P.map(p=>p.name);if(names.some(n=>!n)||new Set(names).size!==names.length)return toast("Profile names must be unique and non-empty",1);
+ const libs={};for(const[id,n]of Object.entries(S.libraries)){const p=P.find(p=>p._orig===n);if(p)libs[id]=p.name}
+ S=await api("/api/settings",{profiles:P.map(({_orig,...p})=>p),libraries:libs});renderProfiles();toast(R.scanned_at?"Profiles saved. Click \u201cRe-apply rules\u201d to update the results without searching V3X.":"Profiles saved")};
+
+loadSettings().then(loadResults);poll();
+</script></body></html>

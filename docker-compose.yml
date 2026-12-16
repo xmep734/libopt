@@ -1,0 +1,14 @@
+services:
+  libopt:
+    build: .
+    image: libopt:local
+    container_name: libopt
+    environment:
+      PUID: ${LIBOPT_PUID:-1000}
+      PGID: ${LIBOPT_PGID:-1000}
+    ports:
+      - "${LIBOPT_PORT:-34444}:34444"
+    volumes:
+      - ${LIBOPT_CONFIG:-./config}:/config
+      - ${LIBOPT_DATA}:/data:ro
+    restart: unless-stopped
