@@ -15,7 +15,7 @@ délai entre les requêtes.
 
 - Docker avec Docker Compose (Linux, Synology, Unraid, Raspberry Pi…)
 - Un serveur Plex
-- Une clé API V3X (ou un autre indexeur Torznab)
+- Une clé API V3X (ou un autre indexeur Torznab) : https://v3x.club/settings?tab=integrations
 - Le dossier de vos médias, accessible depuis la machine Docker
 
 ## Installation
@@ -52,8 +52,8 @@ Ensuite, tout se règle dans l'onglet **Settings** :
    Si vos médias sont ailleurs, mettez le chemin dans `LIBOPT_DATA` (fichier .env)
    libopt retrouve seul les fichiers Plex dans `/data`
    
-5. **V3X** : collez votre clé API (https://v3x.club/settings?tab=integrations),
-   puis cliquez sur *Test*
+5. **V3X** : collez votre clé API
+   (seuls les droits Torznab RSS/lecture sont utilisés), puis cliquez sur *Test*
    
 7. **Backup trackers** (facultatif) : indexeurs Torznab supplémentaires,
    interrogés dans l'ordre si V3X n'a rien correspondant à vos critères
