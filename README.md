@@ -36,6 +36,19 @@ Unraid :
 docker run -d --name libopt -p 34444:34444 -e PUID=99 -e PGID=100 -v /mnt/user/appdata/libopt:/config -v /mnt/user/data:/data:ro ghcr.io/xmep734/libopt
 ```
 
+Méthode "manuelle" :
+
+```
+Téléchargez docker-compose.yml et .env.example dans un dossier.
+Renommez .env.example en .env
+Éditez .env et docker-compose.yml pour indiquer les dossiers à monter, ainsi que les droits utilisateur (PUID=99 et PGID=100 sur Unraid)
+
+Une fois les fichiers prêts :
+docker compose up -d
+```
+
+
+
 ## Premier lancement
 
 Définissez un mot de passe pour accéder à l'interface
