@@ -20,6 +20,10 @@ délai entre les requêtes.
 
 ## Installation
 
+N'oubliez pas d'adapter la commande d'installation avec votre propre chemin d'accès à vos vidéos !
+
+Rappel important, n'exposez pas ce docker à Internet, il n'est pas conçu pour résister aux attaques. C'est un simple outil à utiliser sur votre poste en local ou sur votre LAN.
+
 Linux :
 
 ```
