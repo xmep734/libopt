@@ -98,11 +98,12 @@ class Scanner:
             raw_store = settings.read_json("v3x_raw.json", {})
             prev = settings.read_json("results.json", {})
             items = []
-            for sec in plex.sections():
-                prof = profiles.get(s["libraries"].get(sec["id"], ""))
-                if not prof or self.stop_flag:
+            secs = [(sec, profiles.get(s["libraries"].get(sec["id"], ""))) for sec in plex.sections()]
+            secs = [(sec, prof) for sec, prof in secs if prof]
+            for si, (sec, prof) in enumerate(secs, 1):
+                if self.stop_flag:
                     continue
-                self._set(current=f"{sec['title']}")
+                self._set(current=f"{sec['title']} ({si}/{len(secs)})")
                 if sec["type"] == "movie":
                     items += self._movies(plex, s, sec, prof)
                 else:

@@ -36,13 +36,20 @@ legend{padding:0 6px;color:var(--mut)}
 #ticker:hover span{animation-play-state:paused}
 @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-100%)}}
 #toast{position:fixed;bottom:16px;right:16px;background:#2a2e36;padding:10px 14px;border-radius:8px;display:none;max-width:480px}
+#pbar{position:absolute;left:0;right:0;bottom:-1px;height:3px;overflow:hidden;opacity:0;transition:opacity .6s}
+#pbar.on{opacity:1}#pbar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
+#pbar.ind i{width:30%;animation:pslide 1.2s ease-in-out infinite}#pbar.ok i{background:var(--ok);width:100%}
+@keyframes pslide{0%{margin-left:-30%}100%{margin-left:100%}}
+.spin::before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#pct{color:var(--fg);font-size:12px;font-weight:600}
 </style></head><body>
 <header>
  <h1>Library Optimizer</h1>
  <nav><button data-tab="results" class="on">Results</button><button data-tab="settings">Settings</button><button data-tab="profiles">Profiles</button></nav>
  <div id="ticker"><span>Souvenez-vous que les anciennes comme les nouvelles versions récupérées sur V3X doivent être partagées pendant au moins 48h (sur 14 jours), sinon c'est un hit-and-run !</span></div>
- <div id="scanbox"><span id="progress"></span><button class="sec" id="reapplyBtn" style="display:none" title="Rebuild results from the saved V3X answers with the current profiles. No V3X search.">Re-apply rules</button><button id="scanBtn">Start scan</button><button id="stopBtn" class="danger" style="display:none">Stop</button><button class="sec" id="logoutBtn">Log out</button></div>
-</header>
+ <div id="scanbox"><span id="pct"></span><span id="progress"></span><button class="sec" id="reapplyBtn" style="display:none" title="Rebuild results from the saved V3X answers with the current profiles. No V3X search.">Re-apply rules</button><button id="scanBtn">Start scan</button><button id="stopBtn" class="danger" style="display:none">Stop</button><button class="sec" id="logoutBtn">Log out</button></div>
+<div id="pbar"><i></i></div></header>
 <main>
 <!-- RESULTS -->
 <section id="results" class="tab on">
@@ -182,14 +189,19 @@ $("hideSel").onclick=async()=>{const keys=[...sel];if(!keys.length)return toast(
 $("copy").onclick=()=>{const l=R.items.filter(i=>sel.has(i.key)).map(i=>i.candidates[0].link).join("\n");navigator.clipboard.writeText(l).then(()=>toast("Copied "+sel.size+" links"))};
 
 /* ---------- scan ---------- */
-let wasRunning=false;
-async function poll(){try{const s=await api("/api/scan");
- $("scanBtn").style.display=s.running?"none":"";$("reapplyBtn").style.display=s.running||!R.scanned_at?"none":"";$("stopBtn").style.display=s.running?"":"none";
+let wasRunning=false,startCount=null,busyBtn=null;
+function bar(s){const b=$("pbar"),i=b.querySelector("i");clearTimeout(b._h);
+ if(s.running){b.className="on"+(s.total?"":" ind");i.style.width=s.total?(100*s.done/s.total).toFixed(1)+"%":"";$("pct").textContent=s.total?Math.floor(100*s.done/s.total)+"%":""}
+ else{$("pct").textContent="";if(wasRunning){b.className="on ok";i.style.width="";b._h=setTimeout(()=>b.className="",2500)}}}
+function busy(btn){busyBtn=btn;btn.disabled=true;btn.classList.add("spin")}
+async function poll(){try{const s=await api("/api/scan");bar(s);
+ if(!s.running&&busyBtn){busyBtn.disabled=false;busyBtn.classList.remove("spin");busyBtn=null}
+ $("scanBtn").style.display=s.running?"none":"";$("reapplyBtn").style.display=(s.running&&!busyBtn)||!R.scanned_at?"none":"";$("stopBtn").style.display=s.running?"":"none";
  const sk=Object.entries(s.skipped||{}).map(([k,v])=>`${v} ${k}`).join(", ");
  $("progress").textContent=s.running?`${s.phase}${s.total?` ${s.done}/${s.total}`:""}${s.mode==="scan"&&s.total?` · ${s.searched||0} searched on V3X${s.backup_searched?`, ${s.backup_searched} on backups`:""}`:""} · ${s.matched} matches · ${s.current}`:
   s.phase==="failed"?"Scan failed: "+s.error:s.phase==="idle"?"":`${s.mode==="reapply"?"Re-apply":"Scan"} ${s.phase}: ${s.matched} matches${s.errors?`, ${s.errors} errors`:""}${sk?` · skipped: ${sk}`:""}`;
  $("progress").title=s.error||"";
- if(wasRunning&&!s.running)loadResults();if(s.running&&s.matched&&s.done%20===0)loadResults();wasRunning=s.running}catch(e){}
+ if(wasRunning&&!s.running){loadResults();if(["done","stopped"].includes(s.phase))toast(`${s.mode==="reapply"?"Re-apply":"Scan"} ${s.phase}: ${s.matched} matches${startCount!=null?` (was ${startCount})`:""}`);else if(s.phase==="failed")toast("Failed: "+s.error,1);startCount=null}if(s.running&&s.matched&&s.done%20===0)loadResults();wasRunning=s.running}catch(e){}
  setTimeout(poll,wasRunning?1500:5000)}
 $("scanBtn").onclick=async()=>{
  if(R.scanned_at){
@@ -197,11 +209,11 @@ $("scanBtn").onclick=async()=>{
    `Scanning again only searches V3X (and backup trackers) for items never searched before (new in Plex, or in newly assigned libraries). Saved answers are reused.\n\n`+
    `Please use your API key responsibly: the tracker is shared, and heavy use can get a key limited or banned.\n\n`+
    `OK = scan, Cancel = keep things as they are.`))return}
- await api("/api/scan",{});wasRunning=true;poll()};
+ startCount=(R.items||[]).length;bar({running:true,total:0});await api("/api/scan",{});wasRunning=true;poll()};
 $("clearBtn").onclick=async()=>{
  if(!confirm(`Delete the saved V3X and backup tracker answers${R.saved_answers?` (${R.saved_answers} items)`:""} and the results?\n\nThe next scan will search every item again. Please use your API key responsibly.\n\nOK = delete, Cancel = keep.`))return;
  try{await api("/api/results/clear",{});await loadResults();toast("Search results cleared")}catch(e){toast(e.message,1)}};
-$("reapplyBtn").onclick=async()=>{await api("/api/scan",{reapply:true});wasRunning=true;poll()};
+$("reapplyBtn").onclick=async()=>{startCount=(R.items||[]).length;busy($("reapplyBtn"));bar({running:true,total:0});await api("/api/scan",{reapply:true});wasRunning=true;poll()};
 $("stopBtn").onclick=()=>api("/api/scan/stop",{});
 
 /* ---------- settings ---------- */
