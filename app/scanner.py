@@ -1,9 +1,11 @@
-"""Background scan: Plex inventory -> V3X search (backup trackers if needed) -> rule evaluation -> results.json."""
+"""Background scan: Plex + Jellyfin inventory -> V3X search (backup trackers if needed) -> rule evaluation -> results.json."""
 import os, threading, time, traceback
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
+import jellyfin as jf
 import rules, settings
+from jellyfin import Jellyfin
 from plex import Plex, guids
 from v3x import V3X
 
@@ -30,6 +32,21 @@ def in_scope(s, plex_path):
     return (lp == root or lp.startswith(root + os.sep)) and os.path.exists(lp)
 
 
+_dirs = {}
+
+
+def files_of(s, paths):
+    """Real paths of the files in this container (folders resolved once each), used to
+    find Plex and Jellyfin items that are the same files."""
+    out = []
+    for p in paths:
+        d, name = os.path.split(p)
+        if d not in _dirs:
+            _dirs[d] = os.path.realpath(local_path(s, d))
+        out.append(os.path.join(_dirs[d], name))
+    return out
+
+
 def streams(md):
     audio, subs = set(), set()
     for p in md.get("Part", []):
@@ -47,6 +64,7 @@ class Scanner:
         self.lock = threading.Lock()
         self.thread = None
         self.stop_flag = False
+        self.plex_skipped = set()
         self.status = {"running": False, "phase": "idle", "done": 0, "total": 0, "current": "",
                        "started": None, "finished": None, "error": "", "matched": 0, "skipped": {}, "errors": 0}
 
@@ -79,17 +97,20 @@ class Scanner:
 
     # ---- main ----------------------------------------------------------
     def _run(self, reapply):
-        self._set(running=True, phase="Reading Plex", mode="reapply" if reapply else "scan", done=0, total=0,
+        self._set(running=True, phase="Reading libraries", mode="reapply" if reapply else "scan", done=0, total=0,
                   current="", error="", matched=0, skipped={}, errors=0, started=time.time(), finished=None)
         try:
             s = settings.load()
-            if not s["plex"]["url"] or not s["plex"]["token"]:
-                raise RuntimeError("Plex is not configured (Settings → Plex).")
+            _dirs.clear()
+            self.plex_skipped = set()
+            has_plex = bool(s["plex"]["url"] and s["plex"]["token"])
+            has_jf = bool(s["jellyfin"]["url"] and s["jellyfin"]["apikey"])
+            if not has_plex and not has_jf:
+                raise RuntimeError("Neither Plex nor Jellyfin is configured (Settings).")
             if not reapply and not s["v3x"]["apikey"]:
                 raise RuntimeError("V3X API key is missing (Settings → V3X).")
             if not os.path.isdir(s["paths"]["media_root"]):
                 raise RuntimeError(f"Library path {s['paths']['media_root']} not found in the container.")
-            plex = Plex(s["plex"]["url"], s["plex"]["token"])
             v3x = V3X(s["v3x"]["url"], s["v3x"]["apikey"], s["v3x"]["delay"])
             clients = {b["id"]: V3X(b["url"], b["apikey"], b["delay"]) for b in s["backups"] if b["apikey"]}
             bstore = settings.read_json("backup_raw.json", {})  # item key -> {"manual", "raw": {tracker id: raw}}
@@ -97,17 +118,30 @@ class Scanner:
             profiles = {p["name"]: p for p in s["profiles"]}
             raw_store = settings.read_json("v3x_raw.json", {})
             prev = settings.read_json("results.json", {})
-            items = []
-            secs = [(sec, profiles.get(s["libraries"].get(sec["id"], ""))) for sec in plex.sections()]
-            secs = [(sec, prof) for sec, prof in secs if prof]
-            for si, (sec, prof) in enumerate(secs, 1):
+            owner = {l: p for p in s["profiles"] for l in p["libraries"]}
+            secs = []
+            if has_plex:
+                plex = Plex(s["plex"]["url"], s["plex"]["token"])
+                secs += [("plex", plex, sec, owner[f"plex:{sec['id']}"]) for sec in plex.sections()
+                         if f"plex:{sec['id']}" in owner]
+            if has_jf:
+                jelly = Jellyfin(s["jellyfin"]["url"], s["jellyfin"]["apikey"])
+                secs += [("jellyfin", jelly, sec, owner[f"jf:{sec['id']}"]) for sec in jelly.libraries()
+                         if f"jf:{sec['id']}" in owner]
+            found = {"plex": [], "jellyfin": []}
+            for si, (src, client, sec, prof) in enumerate(secs, 1):
                 if self.stop_flag:
                     continue
-                self._set(current=f"{sec['title']} ({si}/{len(secs)})")
-                if sec["type"] == "movie":
-                    items += self._movies(plex, s, sec, prof)
+                name = "Plex" if src == "plex" else "Jellyfin"
+                self._set(current=f"{name}: {sec['title']} ({si}/{len(secs)})")
+                if src == "plex":
+                    got = (self._movies if sec["type"] == "movie" else self._shows)(client, s, sec, prof)
                 else:
-                    items += self._shows(plex, s, sec, prof)
+                    got = (self._jf_movies if sec["type"] == "movie" else self._jf_shows)(client, s, sec, prof)
+                for it in got:
+                    it["sources"] = [src]
+                found[src] += got
+            items = self._merge(found["plex"], found["jellyfin"])
             items.sort(key=lambda i: -i["cur_gb"])
             self._set(phase="Re-applying rules" if reapply else "Checking items", total=len(items), searched=0, backup_searched=0)
             results, searched, reused, not_searched = [], 0, 0, 0
@@ -250,6 +284,8 @@ class Scanner:
         want = {rules.norm_lang(a) for a in prof["current_audio_any_of"]}
         if want and audio and not (set(audio) & want):
             self._skip("current audio not in profile list")
+            if ":jf-" not in it["key"]:  # Plex skipped these files: the same files on Jellyfin are skipped too
+                self.plex_skipped.update((it["kind"], it.get("season"), f) for f in it.get("_files", []))
             return None
         flags = []
         if src != "plex":
@@ -283,7 +319,8 @@ class Scanner:
             audio, subs = streams(md)
             it = self._base(sec, prof, m, "movie")
             it.update(key=f"movie:{m['ratingKey']}:{mid}", label=f"{it['title']} ({it['year']})",
-                      cur_gb=round(gb, 2), episodes=None, season=None)
+                      cur_gb=round(gb, 2), episodes=None, season=None,
+                      _files=files_of(s, [p["file"] for p in md["Part"]]))
             return self._finish(it, prof, audio, subs, md["Part"][0]["file"], rules.res_of(md.get("videoResolution")))
 
         with ThreadPoolExecutor(8) as ex:
@@ -327,7 +364,8 @@ class Scanner:
                 audio, subs = sample(n, lst)
                 it = self._base(sec, prof, sh, "season")
                 it.update(key=f"season:{sh['ratingKey']}:{n}", label=f"{it['title']} S{n:02d}", season=n,
-                          episodes=len({ep['ratingKey'] for ep, _ in lst}), cur_gb=round(gb, 2))
+                          episodes=len({ep['ratingKey'] for ep, _ in lst}), cur_gb=round(gb, 2),
+                          _files=files_of(s, [p["file"] for p in parts]))
                 it = self._finish(it, prof, audio, subs, parts[0]["file"], res)
                 if it:
                     out.append(it)
@@ -338,7 +376,9 @@ class Scanner:
                 audio, subs = sample(first, seasons[first])
                 it = self._base(sec, prof, sh, "series")
                 it.update(key=f"series:{sh['ratingKey']}", label=f"{it['title']} (complete)", season=None,
-                          episodes=sum(len(seasons[n]) for n in regular), seasons=len(regular), cur_gb=round(total, 2))
+                          episodes=sum(len(seasons[n]) for n in regular), seasons=len(regular), cur_gb=round(total, 2),
+                          _files=files_of(s, [p["file"] for n in regular for _, md in seasons[n]
+                                                for p in md.get("Part", [])]))
                 it = self._finish(it, prof, audio, subs, parts[0]["file"], res)
                 if it:
                     out.append(it)
@@ -346,6 +386,106 @@ class Scanner:
 
         with ThreadPoolExecutor(6) as ex:
             return [i for lst in ex.map(build, shows) for i in lst]
+
+    def _merge(self, plex_items, jf_items):
+        """One row per title: a Jellyfin item that is the same files as a Plex item is
+        merged into it (Plex key and profile kept; a different Jellyfin profile is flagged)."""
+        by_file = {}
+        for it in plex_items:
+            for f in it.pop("_files", []):
+                by_file.setdefault((it["kind"], it.get("season"), f), it)
+        out = list(plex_items)
+        for it in jf_items:
+            files = it.pop("_files", [])
+            keys = [(it["kind"], it.get("season"), f) for f in files]
+            p = next((by_file[k] for k in keys if k in by_file), None)
+            if not p and any(k in self.plex_skipped for k in keys):
+                continue
+            if not p:
+                out.append(it)
+                continue
+            p["sources"] = ["plex", "jellyfin"]
+            if it["library"] != p["library"]:
+                p["jf_library"] = it["library"]
+            if it["profile"] != p["profile"]:
+                p["flags"].append(f"Jellyfin library uses profile {it['profile']} (Plex's {p['profile']} applied)")
+            for k in ("tmdb", "tvdb", "imdb"):  # fill IDs Plex lacks (e.g. "none" agent)
+                if not p[k] and it[k]:
+                    p[k] = it[k]
+        return out
+
+    def _jf_base(self, sec, prof, item, kind):
+        ids = jf.ids(item)
+        return {"kind": kind, "library": sec["title"], "profile": prof["name"], "title": item.get("Name", ""),
+                "year": item.get("ProductionYear") or "", "tmdb": ids.get("tmdb", ""), "tvdb": ids.get("tvdb", ""),
+                "imdb": ids.get("imdb", "")}
+
+    def _jf_movies(self, client, s, sec, prof):
+        out = []
+        for m in client.items(sec["id"], "Movie"):
+            for src in m.get("MediaSources") or []:
+                path, gb = src.get("Path") or m.get("Path") or "", (src.get("Size") or 0) / 1e9
+                if not path or gb < prof["min_file_gb"]:
+                    continue
+                if not in_scope(s, path):
+                    self._skip("outside mounted folder")
+                    continue
+                audio, subs, res = jf.media(src)
+                it = self._jf_base(sec, prof, m, "movie")
+                it.update(key=f"movie:jf-{m['Id']}:{src.get('Id', '')}", label=f"{it['title']} ({it['year']})",
+                          cur_gb=round(gb, 2), episodes=None, season=None, _files=files_of(s, [path]))
+                it = self._finish(it, prof, audio, subs, path, res)
+                if it:
+                    out.append(it)
+        return out
+
+    def _jf_shows(self, client, s, sec, prof):
+        shows = {x["Id"]: x for x in client.items(sec["id"], "Series", "ProviderIds,ProductionYear")}
+        eps = defaultdict(lambda: defaultdict(list))  # series id -> season -> [(episode, media source)]
+        for ep in client.items(sec["id"], "Episode", "Path,MediaSources"):
+            if ep.get("LocationType") == "Virtual" or ep.get("SeriesId") not in shows:
+                continue
+            for src in ep.get("MediaSources") or []:
+                if src.get("Path"):
+                    eps[ep["SeriesId"]][ep.get("ParentIndexNumber") or 0].append((ep, src))
+        out = []
+        for sid, seasons in eps.items():
+            sh = shows[sid]
+            total, scoped = 0.0, []
+
+            def info(lst):
+                gb = sum((src.get("Size") or 0) for _, src in lst) / 1e9
+                res = Counter(jf.media(src)[2] for _, src in lst).most_common(1)[0][0]
+                return [src["Path"] for _, src in lst], gb, res
+
+            for n, lst in sorted(seasons.items()):
+                paths, gb, res = info(lst)
+                total += gb
+                if not in_scope(s, paths[0]):
+                    self._skip("outside mounted folder")
+                    continue
+                scoped.append(n)
+                if n == 0 or not prof["season_packs"] or gb < prof["min_file_gb"]:
+                    continue
+                audio, subs, _ = jf.media(lst[0][1])
+                it = self._jf_base(sec, prof, sh, "season")
+                it.update(key=f"season:jf-{sid}:{n}", label=f"{it['title']} S{n:02d}", season=n,
+                          episodes=len({ep["Id"] for ep, _ in lst}), cur_gb=round(gb, 2), _files=files_of(s, paths))
+                it = self._finish(it, prof, audio, subs, paths[0], res)
+                if it:
+                    out.append(it)
+            regular = [n for n in scoped if n]
+            if prof["complete_series"] and len(regular) > 1 and total >= prof["min_file_gb"]:
+                paths, _, res = info(seasons[regular[0]])
+                audio, subs, _ = jf.media(seasons[regular[0]][0][1])
+                it = self._jf_base(sec, prof, sh, "series")
+                it.update(key=f"series:jf-{sid}", label=f"{it['title']} (complete)", season=None,
+                          episodes=sum(len(seasons[n]) for n in regular), seasons=len(regular), cur_gb=round(total, 2),
+                          _files=files_of(s, [src["Path"] for n in regular for _, src in seasons[n]]))
+                it = self._finish(it, prof, audio, subs, paths[0], res)
+                if it:
+                    out.append(it)
+        return out
 
     # ---- search ------------------------------------------------------
     @staticmethod
@@ -397,6 +537,6 @@ class Scanner:
                 if by_name and (it["tmdb"] or it["tvdb"] or it["imdb"]):
                     e["flags"].append(f"matched by name on {source} (no ID it can search)")
                 elif by_name:
-                    e["flags"].append("matched by name (no ID in Plex)")
+                    e["flags"].append("matched by name (no ID in Plex or Jellyfin)")
                 out.append(e)
         return rules.rank(out)[: max(1, int(prof["max_alternatives"]))]

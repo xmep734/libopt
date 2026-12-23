@@ -33,6 +33,9 @@ DEFAULT_PROFILE = {
     "season_packs": True,
     "complete_series": True,
     "max_alternatives": 5,
+    # libraries this profile applies to: "plex:<section id>" / "jf:<library id>"
+    # (a library belongs to one profile at most)
+    "libraries": [],
 }
 
 DEFAULTS = {
@@ -41,12 +44,12 @@ DEFAULTS = {
     # each: {"id", "name", "url", "apikey", "delay", "tvdb" (supports tvdbid search)}
     "backups": [],
     "plex": {"url": "", "token": "", "account_token": "", "client_id": "", "server_name": ""},
+    "jellyfin": {"url": "", "apikey": "", "server_name": ""},
     "paths": {"media_root": os.environ.get("MEDIA_ROOT", "/data/media/video")},
-    "libraries": {},  # plex section id -> profile name ("" = not scanned)
     "profiles": [DEFAULT_PROFILE],
 }
 
-SECRETS = (("v3x", "apikey"), ("plex", "token"), ("plex", "account_token"))
+SECRETS = (("v3x", "apikey"), ("plex", "token"), ("plex", "account_token"), ("jellyfin", "apikey"))
 
 
 def _path(name):
@@ -79,6 +82,13 @@ def load():
             s.setdefault(k, copy.deepcopy(v))
     s["profiles"] = [{**DEFAULT_PROFILE, **p} for p in s["profiles"]] or [copy.deepcopy(DEFAULT_PROFILE)]
     changed = False
+    old_libs = s.pop("libraries", None)  # plex section id -> profile name (until 2026-12-23)
+    if old_libs is not None:
+        changed = True
+        for sec, name in old_libs.items():
+            p = next((p for p in s["profiles"] if p["name"] == name), None)
+            if p and f"plex:{sec}" not in p["libraries"]:
+                p["libraries"] = p["libraries"] + [f"plex:{sec}"]
     for b in s["backups"]:
         if not b.get("id"):
             b["id"], changed = uuid.uuid4().hex[:8], True
@@ -126,7 +136,11 @@ def merge(update):
                 raise ValueError("Backup tracker names must be unique (and not V3X).")
             s["backups"] = out
             continue
-        if isinstance(DEFAULTS[sec], dict) and sec not in ("libraries",):
+        if sec == "profiles":  # a library belongs to the first profile that lists it
+            seen = set()
+            for p in val:
+                p["libraries"] = [l for l in p.get("libraries", []) if not (l in seen or seen.add(l))]
+        if isinstance(DEFAULTS[sec], dict):
             for k, v in val.items():
                 if (sec, k) in SECRETS and v in ("", "set"):
                     continue

@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import auth, plex, settings  # noqa: E402
+from jellyfin import Jellyfin  # noqa: E402
 from scanner import Scanner, local_path  # noqa: E402
 from v3x import V3X  # noqa: E402
 
@@ -45,18 +46,31 @@ def api_get(path, q):
             return {"servers": []}
         return {"servers": [{k: v for k, v in x.items() if k != "token"}
                             for x in plex.servers(s["plex"]["client_id"], s["plex"]["account_token"])]}
-    if path == "/api/plex/libraries":
-        if not s["plex"]["url"] or not s["plex"]["token"]:
-            return {"libraries": [], "error": "Plex server not set"}
-        libs = plex.Plex(s["plex"]["url"], s["plex"]["token"]).sections()
+    if path == "/api/libraries":
+        # Plex and Jellyfin libraries, each with a "ref" (plex:<id> / jf:<id>) used by profiles
+        out, errors = [], []
+        sources = []
+        if s["plex"]["url"] and s["plex"]["token"]:
+            sources.append(("plex", "Plex", lambda: plex.Plex(s["plex"]["url"], s["plex"]["token"]).sections()))
+        if s["jellyfin"]["url"] and s["jellyfin"]["apikey"]:
+            sources.append(("jf", "Jellyfin", lambda: Jellyfin(s["jellyfin"]["url"], s["jellyfin"]["apikey"]).libraries()))
         root = os.path.realpath(s["paths"]["media_root"])
-        for l in libs:
-            l["local"] = []
-            for p in l["paths"]:
-                lp = os.path.realpath(local_path(s, p))
-                l["local"].append({"path": lp, "exists": os.path.isdir(lp),
-                                   "in_library_path": lp == root or lp.startswith(root + os.sep)})
-        return {"libraries": libs}
+        for prefix, name, read in sources:
+            try:
+                libs = read()
+            except Exception as e:
+                errors.append(f"{name}: {e}")
+                continue
+            for l in libs:
+                l.update(ref=f"{prefix}:{l['id']}", source="plex" if prefix == "plex" else "jellyfin", local=[])
+                for p in l["paths"]:
+                    lp = os.path.realpath(local_path(s, p))
+                    l["local"].append({"path": lp, "exists": os.path.isdir(lp),
+                                       "in_library_path": lp == root or lp.startswith(root + os.sep)})
+                out.append(l)
+        if not sources:
+            errors.append("No Plex or Jellyfin server set (Settings).")
+        return {"libraries": out, "errors": errors}
     return None
 
 
@@ -81,6 +95,24 @@ def api_post(path, body):
         plex.Plex(uri, token).sections()  # verify before saving
         settings.merge({"plex": {"url": uri, "token": token, "server_name": name}})
         return {"ok": True}
+    if path in ("/api/jellyfin/test", "/api/jellyfin/save"):
+        # empty or "set" key: the saved one
+        url = body.get("url", "").strip().rstrip("/")
+        key = body.get("apikey", "").strip()
+        key = s["jellyfin"]["apikey"] if key in ("", "set") else key
+        if not url or not key:
+            raise ValueError("Type the Jellyfin URL and API key.")
+        try:
+            info = Jellyfin(url, key).info()
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                raise ValueError(f"Jellyfin refused this API key (HTTP {e.code}).")
+            raise
+        except urllib.error.URLError as e:
+            raise ValueError(f"Jellyfin not reachable at {url} ({e.reason}).")
+        if path == "/api/jellyfin/save":
+            settings.merge({"jellyfin": {"url": url, "apikey": key, "server_name": info["name"]}})
+        return {"ok": True, **info}
     if path in ("/api/v3x/test", "/api/backup/test"):
         # test what is typed in the form; empty fields fall back to the saved values
         if path == "/api/v3x/test":

@@ -43,7 +43,15 @@ legend{padding:0 6px;color:var(--mut)}
 .spin::before{content:"";display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 #pct{color:var(--fg);font-size:12px;font-weight:600}
+.ico{width:16px;height:16px;vertical-align:-3px;margin-right:2px}
+.libs{border:1px solid var(--line);border-radius:8px;padding:8px 12px}.libs label{display:block;color:var(--fg);padding:1px 0}
+.libs .hd{color:var(--mut);font-size:12px;margin:6px 0 2px}.libs label.off{opacity:.5}
 </style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="jg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#aa5cc3"/><stop offset="1" stop-color="#00a4dc"/></linearGradient>
+<symbol id="i-plex" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#282a2d"/><path d="M5 3h3.2l3.3 5-3.3 5H5l3.3-5z" fill="#e5a00d"/></symbol>
+<symbol id="i-jellyfin" viewBox="0 0 16 16"><rect width="16" height="16" rx="3" fill="#101418"/><path d="M8 2.5 13.8 13H2.2z" fill="url(#jg)"/><path d="M8 7 10.4 11.4H5.6z" fill="#101418"/></symbol>
+</defs></svg>
 <header>
  <h1>Library Optimizer</h1>
  <nav><button data-tab="results" class="on">Results</button><button data-tab="settings">Settings</button><button data-tab="profiles">Profiles</button></nav>
@@ -56,6 +64,7 @@ legend{padding:0 6px;color:var(--mut)}
  <div class="bar">
   <input type="search" id="q" placeholder="Filter title / release…" style="width:240px">
   <select id="fLib"><option value="">All libraries</option></select>
+  <select id="fSrc"><option value="">Plex & Jellyfin</option><option value="plex">On Plex</option><option value="jellyfin">On Jellyfin</option><option value="both">On both</option><option value="plexonly">Plex only</option><option value="jfonly">Jellyfin only</option></select>
   <select id="fKind"><option value="">Movies, seasons & series</option><option value="movie">Movies</option><option value="season">Seasons</option><option value="series">Complete series</option></select>
   <label><input type="checkbox" id="fPref"> Preferred groups only</label>
   <button class="sec" id="fDis">Show hidden (0)</button>
@@ -92,9 +101,15 @@ legend{padding:0 6px;color:var(--mut)}
   <label>…or server URL</label><input type="url" id="plexUrl" placeholder="http://192.168.1.10:32400">
   <label></label><div><button id="plexUse">Use this server</button> <span id="plexMsg" class="mut"></span></div>
  </div></fieldset>
+ <fieldset><legend>Jellyfin</legend><div class="grid">
+  <label>Server URL</label><input type="url" id="jfUrl" placeholder="http://192.168.1.10:8096">
+  <label>API key</label><input type="password" id="jfKey" autocomplete="off">
+  <div class="help">Jellyfin Dashboard → API Keys → +.</div>
+  <label></label><div><button id="jfSave">Save</button> <button class="sec" id="jfTest">Test</button> <span id="jfMsg" class="mut"></span></div>
+ </div></fieldset>
  <fieldset><legend>Paths</legend><div class="grid">
   <label>Library path (in this container)</label><input type="text" id="mediaRoot">
-  <div class="help">Only Plex items whose files are under this folder are scanned. Plex's folders are found under /data automatically (e.g. Plex /media/video/movies = /data/media/video/movies).</div>
+  <div class="help">Only items whose files are under this folder are scanned. Plex's and Jellyfin's folders are found under /data automatically (e.g. /media/video/movies = /data/media/video/movies).</div>
   <label></label><div><button id="pathSave">Save</button></div>
  </div></fieldset>
  <fieldset><legend>Saved search results</legend><div class="grid">
@@ -108,10 +123,6 @@ legend{padding:0 6px;color:var(--mut)}
   <label>Repeat new password</label><input type="password" id="pwRep" autocomplete="new-password">
   <label></label><div><button id="pwSave">Change password</button> <span id="pwMsg" class="mut"></span></div>
  </div></fieldset>
- <fieldset><legend>Plex libraries → profile</legend>
-  <table id="libTable"><thead><tr><th>Library</th><th>Type</th><th>Plex paths</th><th>Profile</th></tr></thead><tbody></tbody></table>
-  <p><button id="libSave">Save libraries</button> <span id="libMsg" class="mut"></span></p>
- </fieldset>
 </section>
 
 <!-- PROFILES -->
@@ -133,18 +144,23 @@ async function api(path,body){const r=await fetch(path,body===undefined?{}:{meth
  if(r.status===401){location.reload();throw new Error("Signed out")}
  const j=await r.json().catch(()=>({error:r.statusText}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
 function toast(m,err){const t=$("toast");t.textContent=m;t.style.color=err?"#f99":"";t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4000)}
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button,.tab").forEach(x=>x.classList.remove("on"));b.classList.add("on");$(b.dataset.tab).classList.add("on");if(b.dataset.tab==="settings")loadLibs()});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{document.querySelectorAll("nav button,.tab").forEach(x=>x.classList.remove("on"));b.classList.add("on");$(b.dataset.tab).classList.add("on");if(b.dataset.tab==="profiles")loadLibs()});
 let S=null;
 
 /* ---------- results ---------- */
 let R={items:[],dismissed:[]},dis=new Set(),showHidden=false,sel=new Set(),open=new Set(),key="save_gb",dir=-1;
 async function loadResults(){R=await api("/api/results");dis=new Set(R.dismissed);
- const libs=[...new Set(R.items.map(i=>i.library))].sort(),cur=$("fLib").value;
+ const libs=[...new Set(R.items.flatMap(i=>[i.library,i.jf_library]).filter(Boolean))].sort(),cur=$("fLib").value;
  $("fLib").innerHTML='<option value="">All libraries</option>'+libs.map(l=>`<option ${l===cur?"selected":""}>${esc(l)}</option>`).join("");
  $("scannedAt").textContent=R.scanned_at?`Last scan: ${new Date(R.scanned_at*1000).toLocaleString()}${R.partial?" (partial)":""} · ${R.searched||0} items searched on V3X (${R.searches||0} searches), ${R.reused||0} from saved answers${R.backup_searched?` · ${R.backup_searched} searched on backups`:""}${R.reapplied_at?` · rules re-applied ${new Date(R.reapplied_at*1000).toLocaleString()}${R.not_searched?` (${R.not_searched} items not searched on V3X yet: start a scan)`:""}`:""}`:"";
  $("savedInfo").textContent=R.saved_answers?`${R.saved_answers} items have saved V3X answers${R.scanned_at?`, last scan ${new Date(R.scanned_at*1000).toLocaleString()}`:""}.`:"No saved V3X answers.";
  if(R.saved_answers_backup)$("savedInfo").textContent+=` ${R.saved_answers_backup} items have saved backup tracker answers.`;render()}
-function tags(i){let t=[`<span class="tag kind">${i.kind}${i.season?" S"+String(i.season).padStart(2,"0"):""}</span>`,`<span class="tag">${esc(i.library)}</span>`];
+const srcs=i=>i.sources||["plex"];
+const ICON={plex:"Plex",jellyfin:"Jellyfin"};
+const icons=i=>srcs(i).map(x=>`<svg class="ico"><title>${ICON[x]}</title><use href="#i-${x}"/></svg>`).join("");
+function srcOk(i,f){const s=srcs(i),p=s.includes("plex"),j=s.includes("jellyfin");
+ return !f||(f==="plex"&&p)||(f==="jellyfin"&&j)||(f==="both"&&p&&j)||(f==="plexonly"&&p&&!j)||(f==="jfonly"&&j&&!p)}
+function tags(i){let t=[`<span class="tag kind">${i.kind}${i.season?" S"+String(i.season).padStart(2,"0"):""}</span>`,`<span class="tag">${esc(i.library)}${i.jf_library?" / "+esc(i.jf_library):""}</span>`];
  (i.flags||[]).forEach(f=>t.push(`<span class="tag warn">${esc(f)}</span>`));return t.join("")}
 function cand(c){let t=[];if(c.source&&c.source!=="V3X")t.push(`<span class="tag kind">${esc(c.source)}</span>`);if(c.preferred)t.push(`<span class="tag pref">${esc(c.group)}</span>`);else if(c.group)t.push(`<span class="tag">${esc(c.group)}</span>`);
  t.push(`<span class="tag">${resl(c.res)}</span>`,`<span class="tag">audio: ${esc(c.audio.join(", ")||"?")}${c.vostfr?" (VOSTFR)":""}</span>`,`<span class="tag">${c.seeders} seeds</span>`);
@@ -152,11 +168,11 @@ function cand(c){let t=[];if(c.source&&c.source!=="V3X")t.push(`<span class="tag
  return `<a class="rel" href="${esc(c.link)}" target="_blank" rel="noopener">${esc(c.title)}</a> <span class="mut">${gb(c.size)}</span><br>${t.join("")}`}
 function render(){const q=$("q").value.toLowerCase(),lib=$("fLib").value,kind=$("fKind").value;
  let rows=R.items.filter(i=>(!q||(i.label+" "+i.file+" "+i.candidates.map(c=>c.title).join(" ")).toLowerCase().includes(q))
-  &&(!lib||i.library===lib)&&(!kind||i.kind===kind)&&(!$("fPref").checked||i.candidates[0].preferred)&&(showHidden?dis.has(i.key):!dis.has(i.key)));
+  &&(!lib||i.library===lib||i.jf_library===lib)&&srcOk(i,$("fSrc").value)&&(!kind||i.kind===kind)&&(!$("fPref").checked||i.candidates[0].preferred)&&(showHidden?dis.has(i.key):!dis.has(i.key)));
  rows.sort((a,b)=>(a[key]>b[key]?1:a[key]<b[key]?-1:0)*dir);
  $("tb").innerHTML=rows.map(i=>{const c=i.candidates[0],n=i.candidates.length;
   let h=`<tr class="${sel.has(i.key)?"sel":""}"><td><input type="checkbox" data-sel="${esc(i.key)}" ${sel.has(i.key)?"checked":""}></td>
-  <td><b>${esc(i.label)}</b>${i.episodes?` <span class="mut">${i.episodes} ep</span>`:""}<br>${tags(i)}</td>
+  <td>${icons(i)} <b>${esc(i.label)}</b>${i.episodes?` <span class="mut">${i.episodes} ep</span>`:""}<br>${tags(i)}</td>
   <td>${cand(c)}<div class="rel mut" style="margin-top:4px">now: ${esc(i.file)}</div></td>
   <td class="num">${gb(i.cur_gb)}<br><span class="mut">${resl(i.cur_res)} · ${esc(i.audio.join(", ")||"?")}<br>subs: ${esc(i.subs.join(", ")||"none")}</span></td>
   <td class="num save">−${gb(c.save_gb)}<br><span class="mut">${Math.round(100*c.save_gb/i.cur_gb)}%</span></td>
@@ -182,7 +198,7 @@ $("tb").onclick=async e=>{const a=e.target;
  if(a.dataset.dis){e.preventDefault();const k=a.dataset.dis,v=!dis.has(k);await api("/api/dismiss",{keys:[k],dismissed:v});v?dis.add(k):dis.delete(k);sel.delete(k);render()}};
 document.querySelectorAll("th[data-k]").forEach(th=>th.onclick=()=>{const k=th.dataset.k;dir=key===k?-dir:-1;key=k;
  document.querySelectorAll("th[data-k]").forEach(t=>t.textContent=t.textContent.replace(/ [▲▼]$/,""));th.textContent+=dir<0?" ▼":" ▲";render()});
-["q","fLib","fKind","fPref"].forEach(i=>$(i).oninput=render);
+["q","fLib","fSrc","fKind","fPref"].forEach(i=>$(i).oninput=render);
 $("fDis").onclick=()=>{showHidden=!showHidden;sel.clear();render()};
 $("hideSel").onclick=async()=>{const keys=[...sel];if(!keys.length)return toast("Select matches first",1);const v=!showHidden;
  await api("/api/dismiss",{keys,dismissed:v});keys.forEach(k=>v?dis.add(k):dis.delete(k));sel.clear();toast(`${v?"Hidden":"Unhidden"}: ${keys.length}`);render()};
@@ -222,6 +238,8 @@ async function loadSettings(){S=await api("/api/settings");
  $("plexAcct").textContent=S.plex.account_token?"Signed in":"Not signed in";$("plexSignin").textContent=S.plex.account_token?"Sign in again":"Sign in with Plex";
  $("plexMsg").textContent=S.plex.url?`Using ${S.plex.server_name||""} ${S.plex.url}`:"No server selected";
  $("mediaRoot").value=S.paths.media_root;
+ $("jfUrl").value=S.jellyfin.url;$("jfKey").value="";$("jfKey").placeholder=S.jellyfin.apikey?"saved — leave empty to keep":"";
+ $("jfMsg").textContent=S.jellyfin.url?`Using ${S.jellyfin.server_name||""} ${S.jellyfin.url}`:"No server set";
  if(S.plex.account_token)loadServers();renderProfiles()}
 $("v3xSave").onclick=async()=>{try{S=await api("/api/settings",{v3x:{url:$("v3xUrl").value.trim(),apikey:$("v3xKey").value.trim(),delay:+$("v3xDelay").value}});await loadSettings();$("v3xMsg").textContent="Saved"}catch(e){$("v3xMsg").textContent=e.message}};
 $("v3xTest").onclick=async()=>{$("v3xMsg").textContent="testing…";try{const r=await api("/api/v3x/test",{url:$("v3xUrl").value.trim(),apikey:$("v3xKey").value.trim()});$("v3xMsg").textContent=`OK (${r.results} results)`+($("v3xKey").value.trim()?" — click Save to keep this key":"")}catch(e){$("v3xMsg").textContent=e.message}};
@@ -248,6 +266,11 @@ $("bkSave").onclick=async()=>{readBackups();try{S=await api("/api/settings",{bac
 $("logoutBtn").onclick=async()=>{await api("/api/auth/logout",{}).catch(()=>{});location.reload()};
 $("pwSave").onclick=async()=>{try{await api("/api/auth/change",{current:$("pwCur").value,password:$("pwNew").value,repeat:$("pwRep").value});
  ["pwCur","pwNew","pwRep"].forEach(i=>$(i).value="");$("pwMsg").textContent="";toast("Password changed")}catch(e){$("pwMsg").textContent=e.message}};
+async function jf(save){$("jfMsg").textContent="checking…";
+ try{const r=await api(save?"/api/jellyfin/save":"/api/jellyfin/test",{url:$("jfUrl").value.trim(),apikey:$("jfKey").value.trim()});
+  if(save){toast("Jellyfin server saved");await loadSettings();loadLibs()}
+  else $("jfMsg").textContent=`OK: ${r.name} (Jellyfin ${r.version})`+($("jfKey").value.trim()?" — click Save to keep":"")}catch(e){$("jfMsg").textContent=e.message}}
+$("jfSave").onclick=()=>jf(true);$("jfTest").onclick=()=>jf(false);
 $("pathSave").onclick=async()=>{await api("/api/settings",{paths:{media_root:$("mediaRoot").value.trim()}});toast("Paths saved");loadLibs()};
 $("plexSignin").onclick=async()=>{const w=window.open("about:blank","plexauth","width=800,height=700");
  try{const p=await api("/api/plex/pin",{});w.location=p.url;$("plexAcct").textContent="Waiting for Plex approval…";
@@ -258,15 +281,10 @@ async function loadServers(){try{const r=await api("/api/plex/servers");
  $("plexServers").innerHTML='<option value="">— choose —</option>'+r.servers.map(s=>`<option value="${esc(s.uri)}" ${s.uri===S.plex.url?"selected":""}>${esc(s.name)} · ${s.local?"local":s.relay?"relay":"remote"} · ${esc(s.uri)}</option>`).join("")}catch(e){toast(e.message,1)}}
 $("plexUse").onclick=async()=>{const uri=$("plexUrl").value.trim()||$("plexServers").value;if(!uri)return toast("Choose a server or type a URL",1);
  $("plexMsg").textContent="checking…";try{await api("/api/plex/server",{uri});toast("Plex server saved");await loadSettings();loadLibs()}catch(e){$("plexMsg").textContent=e.message}};
-async function loadLibs(){const tb=$("libTable").querySelector("tbody");if(!S)return;
- try{const r=await api("/api/plex/libraries");if(r.error){tb.innerHTML=`<tr><td colspan="4" class="mut">${esc(r.error)}</td></tr>`;return}
-  tb.innerHTML=r.libraries.map(l=>`<tr><td>${esc(l.title)}</td><td>${l.type}</td><td class="rel">${l.paths.map((p,i)=>{const x=l.local[i];
-    const st=!x.exists?'<span class="tag warn">not found here</span>':!x.in_library_path?'<span class="tag warn">outside library path</span>':'<span class="tag pref">found</span>';
-    return `${esc(p)}${x.path!==p?` → ${esc(x.path)}`:""} ${st}`}).join("<br>")}</td>
-   <td><select data-lib="${esc(l.id)}"><option value="">Don't scan</option>${S.profiles.map(p=>`<option ${S.libraries[l.id]===p.name?"selected":""}>${esc(p.name)}</option>`).join("")}</select></td></tr>`).join("")}
- catch(e){tb.innerHTML=`<tr><td colspan="4" class="mut">${esc(e.message)}</td></tr>`}}
-$("libSave").onclick=async()=>{const m={};document.querySelectorAll("[data-lib]").forEach(s=>{if(s.value)m[s.dataset.lib]=s.value});
- S=await api("/api/settings",{libraries:m});toast(R.scanned_at?"Libraries saved. Click \u201cRe-apply rules\u201d to update the results without searching V3X.":"Libraries saved")};
+/* libraries (Plex + Jellyfin), assigned inside profiles */
+let LIBS=null,LIBERR=[];
+async function loadLibs(){if(!S)return;try{const r=await api("/api/libraries");LIBS=r.libraries;LIBERR=r.errors}catch(e){LIBS=[];LIBERR=[e.message]}
+ if(P.length){readForm();drawProfiles()}}
 
 /* ---------- profiles ---------- */
 const FIELDS=[
@@ -291,20 +309,33 @@ const FIELDS=[
  ["complete_series","bool","TV: compare complete-series releases"],
  ["max_alternatives","num","Releases kept per item"]];
 let P=[],cur=0;
+function libBlock(p){if(!LIBS)return'<div class="libs mut">loading libraries…</div>';
+ const taken={};P.forEach((q,i)=>{if(i!==cur)(q.libraries||[]).forEach(l=>taken[l]=q.name)});
+ const known=new Set(LIBS.map(l=>l.ref));
+ let h=LIBERR.map(e=>`<div class="tag warn">${esc(e)}</div>`).join("");
+ for(const[src,name]of[["plex","Plex"],["jellyfin","Jellyfin"]]){const ls=LIBS.filter(l=>l.source===src);if(!ls.length)continue;
+  h+=`<div class="hd"><svg class="ico"><use href="#i-${src}"/></svg> ${name}</div>`+ls.map(l=>{const t=taken[l.ref];
+   const st=l.local.map((x,i)=>`<span class="rel">${esc(l.paths[i])}</span>${!x.exists?' <span class="tag warn">not found here</span>':!x.in_library_path?' <span class="tag warn">outside library path</span>':""}`).join(", ");
+   return `<label class="${t?"off":""}"><input type="checkbox" data-libref="${esc(l.ref)}" ${p.libraries.includes(l.ref)?"checked":""} ${t?"disabled":""}> ${esc(l.title)} <span class="mut">${l.type==="movie"?"movies":"TV"}</span> ${t?`<span class="mut">— in profile "${esc(t)}"</span>`:st}</label>`}).join("")}
+ const gone=p.libraries.filter(l=>!known.has(l));
+ if(gone.length&&!LIBERR.length)h+=`<div class="mut">${gone.length} ${gone.length>1?"libraries":"library"} of this profile no longer found on the servers. <a href="#" id="dropGone">Remove</a></div>`;
+ return `<div class="libs">${h||'<span class="mut">No libraries: set Plex or Jellyfin in Settings.</span>'}</div>`}
 function renderProfiles(){P=JSON.parse(JSON.stringify(S.profiles));P.forEach(p=>p._orig=p.name);cur=Math.min(cur,P.length-1);drawProfiles()}
 function drawProfiles(){$("profSel").innerHTML=P.map((p,i)=>`<option value="${i}" ${i===cur?"selected":""}>${esc(p.name)}</option>`).join("");const p=P[cur];
  $("profForm").innerHTML=FIELDS.map(([k,t,l,h])=>{const v=p[k];const inp=t==="bool"?`<input type="checkbox" data-f="${k}" ${v?"checked":""}>`:
   t==="num"?`<input type="number" step="any" data-f="${k}" value="${esc(v)}" style="width:110px">`:`<input type="text" data-f="${k}" value="${esc(t==="list"?v.join(", "):v)}">`;
-  return `<label>${l}</label>${inp}${h?`<div class="help">${esc(h)}</div>`:""}`}).join("")}
-function readForm(){const p=P[cur];FIELDS.forEach(([k,t])=>{const el=document.querySelector(`[data-f="${k}"]`);
+  return `<label>${l}</label>${inp}${h?`<div class="help">${esc(h)}</div>`:""}`+(k==="name"?`<label>Applies to</label>${libBlock(p)}<div class="help">Plex and/or Jellyfin libraries scanned with this profile. A title on both servers is one row; Plex's profile wins if they differ.</div>`:"")}).join("");
+ const dg=$("dropGone");if(dg)dg.onclick=e=>{e.preventDefault();readForm();const known=new Set(LIBS.map(l=>l.ref));P[cur].libraries=P[cur].libraries.filter(l=>known.has(l));drawProfiles()}}
+function readForm(){const p=P[cur];if(!p||!document.querySelector('[data-f="name"]'))return;
+ if(LIBS){const box=[...document.querySelectorAll("[data-libref]")],shown=new Set(box.map(b=>b.dataset.libref));
+  p.libraries=[...p.libraries.filter(l=>!shown.has(l)),...box.filter(b=>b.checked&&!b.disabled).map(b=>b.dataset.libref)]}FIELDS.forEach(([k,t])=>{const el=document.querySelector(`[data-f="${k}"]`);
  p[k]=t==="bool"?el.checked:t==="num"?+el.value:t==="list"?el.value.split(",").map(x=>x.trim()).filter(Boolean):el.value.trim()})}
 $("profSel").onchange=()=>{readForm();cur=+$("profSel").value;drawProfiles()};
-$("profNew").onclick=()=>{readForm();const d=JSON.parse(JSON.stringify(P[0]));d.name="New profile "+(P.length+1);delete d._orig;P.push(d);cur=P.length-1;drawProfiles()};
-$("profDup").onclick=()=>{readForm();const d=JSON.parse(JSON.stringify(P[cur]));d.name+=" copy";delete d._orig;P.push(d);cur=P.length-1;drawProfiles()};
+$("profNew").onclick=()=>{readForm();const d=JSON.parse(JSON.stringify(P[0]));d.name="New profile "+(P.length+1);delete d._orig;d.libraries=[];P.push(d);cur=P.length-1;drawProfiles()};
+$("profDup").onclick=()=>{readForm();const d=JSON.parse(JSON.stringify(P[cur]));d.name+=" copy";delete d._orig;d.libraries=[];P.push(d);cur=P.length-1;drawProfiles()};
 $("profDel").onclick=()=>{if(P.length<2)return toast("Keep at least one profile",1);if(!confirm(`Delete profile "${P[cur].name}"?`))return;P.splice(cur,1);cur=0;drawProfiles()};
 $("profSave").onclick=async()=>{readForm();const names=P.map(p=>p.name);if(names.some(n=>!n)||new Set(names).size!==names.length)return toast("Profile names must be unique and non-empty",1);
- const libs={};for(const[id,n]of Object.entries(S.libraries)){const p=P.find(p=>p._orig===n);if(p)libs[id]=p.name}
- S=await api("/api/settings",{profiles:P.map(({_orig,...p})=>p),libraries:libs});renderProfiles();toast(R.scanned_at?"Profiles saved. Click \u201cRe-apply rules\u201d to update the results without searching V3X.":"Profiles saved")};
+ S=await api("/api/settings",{profiles:P.map(({_orig,...p})=>p)});renderProfiles();toast(R.scanned_at?"Profiles saved. Click \u201cRe-apply rules\u201d to update the results without searching V3X.":"Profiles saved")};
 
-loadSettings().then(loadResults);poll();
+loadSettings().then(()=>{loadLibs();return loadResults()});poll();
 </script></body></html>
